@@ -204,6 +204,10 @@ std::size_t Options::filtered_data_hash_value() const
       Fmi::hash_combine(seed, smoother->hash());
     Fmi::hash_combine(seed, Fmi::hash_value(minarea));
     Fmi::hash_combine(seed, Fmi::hash_value(subdivide));
+    Fmi::hash_combine(seed, Fmi::hash_value(closed_range));
+    Fmi::hash_combine(seed, Fmi::hash_value(validate));
+    Fmi::hash_combine(seed, Fmi::hash_value(strict));
+    Fmi::hash_combine(seed, Fmi::hash_value(desliver));
     return seed;
   }
   catch (...)

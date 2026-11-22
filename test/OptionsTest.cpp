@@ -93,6 +93,50 @@ void transform_limits()
   TEST_PASSED();
 }
 
+void hash_values()
+{
+  using SmartMet::Engine::Contour::Options;
+  using SmartMet::Engine::Contour::Range;
+
+  const auto param = temperature();
+  Fmi::DateTime t = Fmi::DateTime::from_iso_string("20080805T030000");
+  std::vector<Range> limits{Range(0.0, 10.0)};
+
+  // The settings which change the result must change the hash of the result too
+
+  Options base(param, t, limits);
+  const auto hash = base.filtered_data_hash_value();
+
+  {
+    Options opt(param, t, limits);
+    opt.closed_range = !opt.closed_range;
+    if (opt.filtered_data_hash_value() == hash)
+      TEST_FAILED("closed_range should change the hash value");
+  }
+  {
+    Options opt(param, t, limits);
+    opt.desliver = !opt.desliver;
+    if (opt.filtered_data_hash_value() == hash)
+      TEST_FAILED("desliver should change the hash value");
+  }
+  {
+    Options opt(param, t, limits);
+    opt.validate = !opt.validate;
+    if (opt.filtered_data_hash_value() == hash)
+      TEST_FAILED("validate should change the hash value");
+  }
+  {
+    Options opt(param, t, limits);
+    opt.strict = !opt.strict;
+    if (opt.filtered_data_hash_value() == hash)
+      TEST_FAILED("strict should change the hash value");
+  }
+
+  TEST_PASSED();
+}
+
+// ----------------------------------------------------------------------
+
 // Test driver
 class tests : public tframe::tests
 {
@@ -103,6 +147,7 @@ class tests : public tframe::tests
   {
     TEST(transform_isovalues);
     TEST(transform_limits);
+    TEST(hash_values);
   }
 
 };  // class tests
