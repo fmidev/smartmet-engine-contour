@@ -906,6 +906,53 @@ void closed_range_and_cache()
 
 // ----------------------------------------------------------------------
 
+// A grid whose rows run from north to south is flipped before contouring. The mask of the
+// cells overlapping the clipping box must follow the flip, or the cells on the opposite
+// side of the grid are contoured instead of the ones in the box.
+
+void flipped_grid_tile()
+{
+  using namespace SmartMet;
+
+  const std::size_t nx = 3;
+  const std::size_t ny = 5;
+
+  Fmi::CoordinateMatrix coords(nx, ny);
+  NFmiDataMatrix<float> values(nx, ny, 0.0F);
+  for (std::size_t j = 0; j < ny; j++)
+    for (std::size_t i = 0; i < nx; i++)
+    {
+      coords.set(i, j, 500000.0 + 1000.0 * i, 7000000.0 + 1000.0 * (ny - 1 - j));
+      values[i][j] = i + j;
+    }
+
+  Fmi::SpatialReference crs("EPSG:3067");
+
+  Fmi::DateTime t = Fmi::DateTime::from_string("2008-08-06 12:00");
+  Spine::Parameter temperature = TimeSeries::ParameterFactory::instance().parse("Temperature");
+  std::vector<Engine::Contour::Range> limits{Engine::Contour::Range(-100.0, 100.0)};
+  Engine::Contour::Options opt(temperature, t, limits);
+
+  // The northernmost row of cells covers y = 7003000...7004000
+  Fmi::Box tile(500000, 7003200, 502000, 7004000, 100, 100);
+
+  contour->clearCache();
+  auto geom = contour->contour(123456, crs, values, coords, tile, opt).at(0);
+
+  if (!geom || geom->IsEmpty())
+    TEST_FAILED("The contour of the tile is empty");
+
+  OGREnvelope env;
+  geom->getEnvelope(&env);
+  if (env.MaxY < 7003200)
+    TEST_FAILED("The contour should cover the tile at y=7003200...7004000, got y=" +
+                std::to_string(env.MinY) + "..." + std::to_string(env.MaxY));
+
+  TEST_PASSED();
+}
+
+// ----------------------------------------------------------------------
+
 // Area of a possibly empty or missing geometry
 
 // A tile to be contoured and the hash of the expected SVG representation of the
@@ -1238,6 +1285,7 @@ class tests : public tframe::tests
     contour->clearCache();
     TEST(tiles);
     TEST(empty_contour_with_minarea);
+    TEST(flipped_grid_tile);
     TEST(closed_range_and_cache);
     contour->clearCache();
     TEST(tile_speed);

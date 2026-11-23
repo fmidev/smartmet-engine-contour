@@ -309,6 +309,31 @@ void flip(Fmi::CoordinateMatrix &coords)
 
 // ----------------------------------------------------------------------
 /*!
+ * \brief Flip a mask of grid cells
+ */
+// ----------------------------------------------------------------------
+
+void flip(Fmi::BoolMatrix &mask)
+{
+  const auto nx = mask.width();
+  const auto ny = mask.height();
+
+  for (std::size_t j1 = 0; j1 < ny / 2; j1++)
+  {
+    std::size_t j2 = ny - j1 - 1;
+
+    for (std::size_t i = 0; i < nx; i++)
+    {
+      bool flag1 = mask(i, j1);
+      bool flag2 = mask(i, j2);
+      mask.set(i, j1, flag2);
+      mask.set(i, j2, flag1);
+    }
+  }
+}
+
+// ----------------------------------------------------------------------
+/*!
  * \brief Determine if a rectangular bounding box and a grid cell overlap
  *
  * We assume the bounding box to be much larger than grid cells, and hence
@@ -1066,6 +1091,12 @@ Engine::Impl::ValidCellsPtr Engine::Impl::get_valid_cells(
 
     if (!all_valid)
       valid_cells &= mark_overlapping_cells(theCoordinates, theClipBox);
+
+    // The mask was calculated for the original coordinates, it must follow the flipping
+    // of the values and the coordinates
+
+    if (theAnalysis.needs_flipping)
+      flip(valid_cells);
 
     auto ret = std::make_shared<const Fmi::BoolMatrix>(std::move(valid_cells));
 
