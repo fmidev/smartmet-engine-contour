@@ -490,6 +490,27 @@ void crossection()
     if (result != ok)
       TEST_FAILED("Expected: " + ok + "\n\tObtained: " + result);
   }
+
+  // A unit conversion applies to the limits: the band 100...130 of the values plus 100
+  // is the band 0...30 of the data
+  {
+    std::vector<Engine::Contour::Range> limits;
+    limits.push_back(Engine::Contour::Range(100, 130));
+    Engine::Contour::Options opt(temperature, t, limits);
+    opt.transformation(1.0, 100.0);
+
+    std::shared_ptr<NFmiFastQueryInfo> qInfo = q->info();
+
+    auto geom = *(contour->crossection(*qInfo, opt, lon1, lat1, lon2, lat2, steps).begin());
+
+    std::string result = (geom ? Fmi::OGR::exportToSvg(*geom, area, 1) : "");
+    string ok =
+        "M29.9 0 29.9 5 29.9 10 29.9 15 29.9 20 29.9 25 59.8 30 59.8 25 89.7 20 89.7 15 89.7 10 "
+        "89.7 5 89.7 0 59.8 0Z";
+
+    if (result != ok)
+      TEST_FAILED("Expected: " + ok + "\n\tObtained: " + result);
+  }
   TEST_PASSED();
 }
 

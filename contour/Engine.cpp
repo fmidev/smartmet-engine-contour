@@ -1538,7 +1538,7 @@ std::vector<OGRGeometryPtr> Engine::Impl::contour(std::size_t theDataHash,
 
 std::vector<OGRGeometryPtr> Engine::Impl::crossection(
     NFmiFastQueryInfo &theQInfo,
-    const Options &theOptions,
+    const Options &theInputOptions,
     const std::optional<Spine::Parameter> &theZParameter,
     double theLon1,
     double theLat1,
@@ -1548,6 +1548,12 @@ std::vector<OGRGeometryPtr> Engine::Impl::crossection(
 {
   try
   {
+    // Change the contour limits with reverse unit conversion if required, the data
+    // values are contoured as they are
+
+    Options theOptions = theInputOptions;
+    theOptions.transform();
+
     // Trivial option checks
 
     check_crossection_options(theOptions);
