@@ -1216,6 +1216,12 @@ std::shared_ptr<BaseGrid> make_contouring_grid(const NFmiDataMatrix<float> &theM
  */
 // ----------------------------------------------------------------------
 
+bool is_smoothed(const Options &theOptions)
+{
+  return ((theOptions.smoother && theOptions.smoother->active()) || theOptions.filter_size ||
+          theOptions.filter_degree);
+}
+
 std::shared_ptr<const Trax::Grid> smooth_grid(const std::shared_ptr<BaseGrid> &data,
                                               const Options &theOptions)
 {
@@ -1476,6 +1482,9 @@ std::vector<OGRGeometryPtr> Engine::Impl::contour(std::size_t theDataHash,
       coordinates = alt_coordinates.get();
     }
 
+    // Mask of all the cells for smoothing, the grids below refer to it
+    std::unique_ptr<Fmi::BoolMatrix> all_cells;
+
     // Helper data structure for contouring
     auto data = make_contouring_grid(
         theMatrix, alt_values.get(), *coordinates, valid_cells, analysis->shift);
@@ -1491,8 +1500,23 @@ std::vector<OGRGeometryPtr> Engine::Impl::contour(std::size_t theDataHash,
     //     filter_size/filter_degree. This is now served by Trax's ported
     //     SavitzkyGolay method (filter_size is its window half-width, clamped
     //     to 1..6; filter_degree its polynomial degree, clamped to 1..5).
+    //
+    // The smoother must see the values around the cells to be contoured too, or
+    // the contours change near the edges of a tile. A padded grid shows only the
+    // values of the cells to be contoured, hence a grid of all the cells is
+    // smoothed instead, and the padded grid then takes its values from the result.
 
-    std::shared_ptr<const Trax::Grid> contour_input = smooth_grid(data, theOptions);
+    std::shared_ptr<const Trax::Grid> contour_input = data;
+
+    if (analysis->shift != 0)
+      contour_input = smooth_grid(data, theOptions);
+    else if (is_smoothed(theOptions))
+    {
+      all_cells.reset(new Fmi::BoolMatrix(valid_cells.width(), valid_cells.height(), true));
+      auto all_data =
+          make_contouring_grid(theMatrix, alt_values.get(), *coordinates, *all_cells, 0);
+      std::static_pointer_cast<PaddedGrid>(data)->values(smooth_grid(all_data, theOptions));
+    }
 
     Trax::Contour contourer;
     contourer.interpolation(theOptions.interpolation);

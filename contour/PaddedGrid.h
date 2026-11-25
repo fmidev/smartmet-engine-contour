@@ -4,6 +4,8 @@
 #include <newbase/NFmiDataMatrix.h>
 #include <array>
 #include <cstddef>
+#include <memory>
+#include <utility>
 #include <vector>
 
 namespace Fmi
@@ -38,6 +40,10 @@ class PaddedGrid : public BaseGrid
              const Fmi::BoolMatrix& theValidCells);
 
   void shell(double value) { itsMaxCoord = value; }
+
+  // Read the values of the cells to be contoured from another grid of the same size, for
+  // example from a smoothed one, instead of the matrix
+  void values(std::shared_ptr<const Trax::Grid> theValues) { itsValues = std::move(theValues); }
   double shell() const override { return itsMaxCoord; }
 
   // Provide wrap-around capability for world data
@@ -64,6 +70,7 @@ class PaddedGrid : public BaseGrid
   const Fmi::CoordinateMatrix& itsCoords;
   const Fmi::BoolMatrix& itsValidCells;
   NFmiDataMatrix<float>& itsMatrix;
+  std::shared_ptr<const Trax::Grid> itsValues;  // optional replacement for the matrix values
   const std::size_t itsNX;     // coordinates width
   const std::size_t itsWidth;  // data width
   const std::size_t itsHeight;

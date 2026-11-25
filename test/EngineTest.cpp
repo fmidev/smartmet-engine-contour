@@ -953,6 +953,110 @@ void flipped_grid_tile()
 
 // ----------------------------------------------------------------------
 
+// Smoothing must use the same data for a tile as for the whole grid. The values outside
+// the cells of the tile used to be missing for the smoother, and hence the contours
+// changed near the edges of the tile.
+
+void smoothed_tile()
+{
+  using namespace SmartMet;
+
+  const std::size_t nx = 12;
+  const std::size_t ny = 12;
+
+  auto coords = regular_grid(nx, ny);
+  // Blocks of 3x3 grid points with low and high values in turns
+  NFmiDataMatrix<float> values(nx, ny, 0.0F);
+  for (std::size_t j = 0; j < ny; j++)
+    for (std::size_t i = 0; i < nx; i++)
+      values[i][j] = ((i / 3 + j / 3) % 2 == 0 ? 0 : 10) + 0.01 * i;
+
+  Fmi::SpatialReference crs("EPSG:3067");
+
+  Fmi::DateTime t = Fmi::DateTime::from_string("2008-08-06 12:00");
+  Spine::Parameter temperature = TimeSeries::ParameterFactory::instance().parse("Temperature");
+  std::vector<Engine::Contour::Range> limits{Engine::Contour::Range(0.0, 5.0)};
+
+  // A tile in the middle of the grid, the edges are not at the grid lines
+  const double x1 = 503300;
+  const double y1 = 7002600;
+  const double x2 = 507700;
+  const double y2 = 7006400;
+  Fmi::Box tile(x1, y1, x2, y2, 100, 100);
+
+  OGRLinearRing ring;
+  ring.addPoint(x1, y1);
+  ring.addPoint(x2, y1);
+  ring.addPoint(x2, y2);
+  ring.addPoint(x1, y2);
+  ring.addPoint(x1, y1);
+  OGRPolygon rect;
+  rect.addRing(&ring);
+
+  auto area_in_tile = [&rect](const OGRGeometryPtr &theGeom) -> double
+  {
+    if (!theGeom || theGeom->IsEmpty())
+      return 0;
+    OGRGeometryPtr clipped(theGeom->Intersection(&rect));
+    return geometry_area(clipped);
+  };
+
+  auto test_smoother = [&](const std::string &theName,
+                           const Engine::Contour::Options &theOptions) -> std::string
+  {
+    const std::size_t hash = 345678;
+
+    contour->clearCache();
+    auto untiled = contour->contour(hash, crs, values, coords, theOptions).at(0);
+    contour->clearCache();
+    auto tiled = contour->contour(hash, crs, values, coords, tile, theOptions).at(0);
+
+    auto expected = area_in_tile(untiled);
+    auto obtained = area_in_tile(tiled);
+
+    if (expected < 1000)
+      return theName + ": the test is useless, the isoband does not reach the tile";
+    if (std::abs(expected - obtained) > 1)
+      return theName + ": expected isoband area " + std::to_string(expected) +
+             " inside the tile, got " + std::to_string(obtained);
+    return {};
+  };
+
+  std::string msg;
+
+  // Without smoothing
+  {
+    Engine::Contour::Options opt(temperature, t, limits);
+    if (!(msg = test_smoother("no smoothing", opt)).empty())
+      TEST_FAILED(msg);
+  }
+
+  // Box smoother
+  {
+    Engine::Contour::Options opt(temperature, t, limits);
+    Trax::SmoothOptions box;
+    box.method = Trax::SmoothMethod::Box;
+    box.radius = 1;
+    box.passes = 1;
+    opt.smoother = box;
+    if (!(msg = test_smoother("box smoother", opt)).empty())
+      TEST_FAILED(msg);
+  }
+
+  // Savitzky-Golay filter
+  {
+    Engine::Contour::Options opt(temperature, t, limits);
+    opt.filter_size = 1;
+    opt.filter_degree = 1;
+    if (!(msg = test_smoother("Savitzky-Golay filter", opt)).empty())
+      TEST_FAILED(msg);
+  }
+
+  TEST_PASSED();
+}
+
+// ----------------------------------------------------------------------
+
 // Area of a possibly empty or missing geometry
 
 // A tile to be contoured and the hash of the expected SVG representation of the
@@ -1287,6 +1391,7 @@ class tests : public tframe::tests
     TEST(empty_contour_with_minarea);
     TEST(flipped_grid_tile);
     TEST(closed_range_and_cache);
+    TEST(smoothed_tile);
     contour->clearCache();
     TEST(tile_speed);
     contour->clearCache();

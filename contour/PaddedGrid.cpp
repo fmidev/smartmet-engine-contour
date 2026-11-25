@@ -70,6 +70,8 @@ float PaddedGrid::operator()(long i, long j) const
 {
   if (i <= mini() || i >= maxi() + 1 || j <= minj() || j >= maxj() + 1)
     return std::numeric_limits<double>::quiet_NaN();
+  if (itsValues)
+    return (*itsValues)(i, j);
   return itsMatrix[i % itsNX][j];
 }
 
