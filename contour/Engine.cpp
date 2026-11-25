@@ -1460,9 +1460,16 @@ std::vector<OGRGeometryPtr> Engine::Impl::contour(std::size_t theDataHash,
       if (theOutputCRS.get() != nullptr)
         tmp->assignSpatialReference(theOutputCRS.get());  // increments ref count
 
-      // Despeckle even closed isolines (pressure curves)
+      // Despeckle even closed isolines (pressure curves). Despeckling returns a null
+      // pointer if nothing remains, but an empty result must still be an empty geometry.
       if (theOptions.minarea)
-        tmp.reset(Fmi::OGR::despeckle(*tmp, *theOptions.minarea));
+      {
+        OGRGeometryPtr despeckled(Fmi::OGR::despeckle(*tmp, *theOptions.minarea));
+        if (despeckled)
+          tmp = despeckled;
+        else
+          tmp->empty();
+      }
 
       retval[todo_contours[i]] = tmp;
       itsContourCache.insert(contour_cache_keys[todo_contours[i]], tmp);

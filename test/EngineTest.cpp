@@ -670,6 +670,62 @@ void pressure_all_at_once()
 
 // ----------------------------------------------------------------------
 
+// An empty contour is an empty geometry also when small polygons are removed with minarea.
+// The despeckling returns a null pointer for an empty result, which used to be returned as such.
+
+void empty_contour_with_minarea()
+{
+  using namespace SmartMet;
+
+  auto q = qengine->get("pal_skandinavia");
+  Fmi::DateTime t = Fmi::DateTime::from_string("2008-08-06 12:00");
+  Spine::Parameter temperature = TimeSeries::ParameterFactory::instance().parse("Temperature");
+  q->param(temperature.number());
+
+  std::size_t qhash = Engine::Querydata::hash_value(q);
+  auto crs = q->SpatialReference();
+  CoordinatesPtr coords = qengine->getWorldCoordinates(q);
+
+  // Temperature for 200808061200 UTC: Min:6.01 Mean:14.84 Max:25.95
+
+  // Nothing is below the minimum
+  std::vector<Engine::Contour::Range> limits{Engine::Contour::Range(-10.0, 0.0)};
+  Engine::Contour::Options opt(temperature, t, limits);
+
+  auto valueshash = qhash;
+  Fmi::hash_combine(valueshash, opt.data_hash_value());
+  auto matrix = qengine->getValues(q, valueshash, opt.time);
+
+  contour->clearCache();
+  auto geom = contour->contour(qhash, crs, *matrix, *coords, opt).at(0);
+  if (!geom || !geom->IsEmpty())
+    TEST_FAILED("Expected an empty geometry without minarea");
+
+  opt.minarea = 1;
+  geom = contour->contour(qhash, crs, *matrix, *coords, opt).at(0);
+  if (!geom)
+    TEST_FAILED("Expected an empty geometry with minarea, got a null pointer");
+  if (!geom->IsEmpty())
+    TEST_FAILED("Expected an empty geometry with minarea");
+
+  // And once more from the cache
+  geom = contour->contour(qhash, crs, *matrix, *coords, opt).at(0);
+  if (!geom)
+    TEST_FAILED("Expected an empty geometry with minarea from the cache, got a null pointer");
+
+  // A polygon larger than the limit is not affected
+  std::vector<Engine::Contour::Range> all_limits{Engine::Contour::Range(0.0, 30.0)};
+  Engine::Contour::Options all_opt(temperature, t, all_limits);
+  all_opt.minarea = 1;
+  geom = contour->contour(qhash, crs, *matrix, *coords, all_opt).at(0);
+  if (!geom || geom->IsEmpty())
+    TEST_FAILED("Expected a polygon for all values with minarea");
+
+  TEST_PASSED();
+}
+
+// ----------------------------------------------------------------------
+
 // Area of a possibly empty or missing geometry
 
 // A tile to be contoured and the hash of the expected SVG representation of the
@@ -1000,6 +1056,7 @@ class tests : public tframe::tests
     TEST(worldwrap);
     contour->clearCache();
     TEST(tiles);
+    TEST(empty_contour_with_minarea);
     contour->clearCache();
     TEST(tile_speed);
     contour->clearCache();
