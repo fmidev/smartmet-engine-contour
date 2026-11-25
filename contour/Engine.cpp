@@ -47,11 +47,13 @@
 #include <iostream>
 #include <limits>
 #include <memory>
+#include <numeric>
 #include <ogr_core.h>
 #include <ogr_geometry.h>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
+#include <string>
 #include <thread>
 #include <utility>
 
@@ -1239,6 +1241,29 @@ Trax::IsobandLimits make_isoband_limits(const std::vector<std::size_t> &theConto
   }
   return isobands;
 }
+
+// ----------------------------------------------------------------------
+/*!
+ * rief Find the isoband whose upper limit is included in the isoband
+ *
+ * With closed_range the highest isoband of the request includes its upper limit.
+ * The isobands are cached one by one and only the missing ones are calculated,
+ * hence we must know which isoband of the full request is the closed one.
+ */
+// ----------------------------------------------------------------------
+
+std::optional<std::size_t> find_closed_isoband(const Options &theOptions)
+{
+  if (!theOptions.closed_range || theOptions.limits.empty())
+    return {};
+
+  std::vector<std::size_t> contours(theOptions.limits.size());
+  std::iota(contours.begin(), contours.end(), 0UL);
+
+  auto isobands = make_isoband_limits(contours, theOptions.limits);
+  isobands.sort(false);
+  return isobands.original_position(isobands.size() - 1);
+}
 }  // namespace
 
 // ----------------------------------------------------------------------
@@ -1326,6 +1351,13 @@ std::vector<OGRGeometryPtr> Engine::Impl::contour(std::size_t theDataHash,
     Fmi::hash_combine(contour_hash, theClipBox.hashValue());
 
     auto contour_cache_keys = get_contour_cache_keys(contour_hash, theOutputCRS, theOptions);
+
+    // An isoband which includes its upper limit differs from the same isoband without it
+
+    const auto closed_isoband = find_closed_isoband(theOptions);
+    if (closed_isoband)
+      Fmi::hash_combine(contour_cache_keys[*closed_isoband],
+                        Fmi::hash_value(std::string("closed")));
 
     // Initialize empty results
 
@@ -1433,7 +1465,12 @@ std::vector<OGRGeometryPtr> Engine::Impl::contour(std::size_t theDataHash,
 
     Trax::Contour contourer;
     contourer.interpolation(theOptions.interpolation);
-    contourer.closed_range(theOptions.closed_range);
+    // The highest isoband to be calculated is closed only if it is also the
+    // highest isoband of the request, the latter may have been in the cache
+    const bool closed_range =
+        closed_isoband && std::find(todo_contours.begin(), todo_contours.end(), *closed_isoband) !=
+                              todo_contours.end();
+    contourer.closed_range(closed_range);
     contourer.strict(theOptions.strict);
     contourer.validate(theOptions.validate);
     contourer.desliver(theOptions.desliver);

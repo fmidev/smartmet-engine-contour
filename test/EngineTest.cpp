@@ -19,9 +19,11 @@
 #include <timeseries/ParameterFactory.h>
 #include <trax/SmoothOptions.h>
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <iostream>
 #include <memory>
+#include <ogr_api.h>
 #include <ogr_geometry.h>
 #include <optional>
 #include <string>
@@ -784,6 +786,105 @@ void empty_contour_with_minarea()
 
 // ----------------------------------------------------------------------
 
+// Area of a geometry, zero for an empty or missing one
+
+double geometry_area(const OGRGeometryPtr &theGeom)
+{
+  if (!theGeom || theGeom->IsEmpty())
+    return 0;
+  return OGR_G_Area(OGRGeometry::ToHandle(theGeom.get()));
+}
+
+// A regular grid with 1 km spacing in EPSG:3067 coordinates
+
+Fmi::CoordinateMatrix regular_grid(std::size_t nx, std::size_t ny)
+{
+  Fmi::CoordinateMatrix coords(nx, ny);
+  for (std::size_t j = 0; j < ny; j++)
+    for (std::size_t i = 0; i < nx; i++)
+      coords.set(i, j, 500000.0 + 1000.0 * i, 7000000.0 + 1000.0 * j);
+  return coords;
+}
+
+// ----------------------------------------------------------------------
+
+// With closed_range the upper limit belongs to the highest isoband of the request only.
+// The isobands are cached one by one, and the result of a request must not depend on
+// which of its isobands happened to be in the cache: an isoband calculated as the highest
+// one of an earlier request is not the same as when a higher isoband is also requested.
+
+void closed_range_and_cache()
+{
+  using namespace SmartMet;
+
+  const std::size_t nx = 3;
+  const std::size_t ny = 3;
+
+  // All values are exactly at the limit between the two isobands
+  auto coords = regular_grid(nx, ny);
+  NFmiDataMatrix<float> values(nx, ny, 10.0F);
+
+  Fmi::SpatialReference crs("EPSG:3067");
+
+  Fmi::DateTime t = Fmi::DateTime::from_string("2008-08-06 12:00");
+  Spine::Parameter temperature = TimeSeries::ParameterFactory::instance().parse("Temperature");
+
+  const Engine::Contour::Range low(0.0, 10.0);
+  const Engine::Contour::Range high(10.0, 20.0);
+
+  Engine::Contour::Options both(temperature, t, std::vector<Engine::Contour::Range>{low, high});
+  Engine::Contour::Options low_only(temperature, t, std::vector<Engine::Contour::Range>{low});
+  Engine::Contour::Options high_only(temperature, t, std::vector<Engine::Contour::Range>{high});
+
+  const std::size_t hash = 234567;
+  const double full_area = 2000.0 * 2000.0;
+
+  auto check = [&](const std::string &theName,
+                   const Engine::Contour::Options &theOptions,
+                   const std::vector<double> &theExpected) -> std::string
+  {
+    auto geoms = contour->contour(hash, crs, values, coords, theOptions);
+    for (auto i = 0UL; i < theExpected.size(); i++)
+    {
+      auto area = geometry_area(geoms.at(i));
+      if (std::abs(area - theExpected[i]) > 1)
+        return theName + ": expected area " + std::to_string(theExpected[i]) + " for isoband " +
+               std::to_string(i) + ", got " + std::to_string(area);
+    }
+    return {};
+  };
+
+  std::string msg;
+
+  // Nothing in the cache: the value 10 belongs to the higher isoband only
+  contour->clearCache();
+  if (!(msg = check("both isobands", both, {0, full_area})).empty())
+    TEST_FAILED(msg);
+
+  // The lower isoband alone includes its upper limit
+  if (!(msg = check("lower isoband alone after both", low_only, {full_area})).empty())
+    TEST_FAILED(msg);
+
+  // The lower isoband is first calculated alone
+  contour->clearCache();
+  if (!(msg = check("lower isoband alone", low_only, {full_area})).empty())
+    TEST_FAILED(msg);
+  if (!(msg = check("both isobands after the lower one", both, {0, full_area})).empty())
+    TEST_FAILED(msg);
+
+  // The higher isoband is in the cache, the lower one is calculated alone but is not
+  // the highest isoband of the request
+  contour->clearCache();
+  if (!(msg = check("higher isoband alone", high_only, {full_area})).empty())
+    TEST_FAILED(msg);
+  if (!(msg = check("both isobands after the higher one", both, {0, full_area})).empty())
+    TEST_FAILED(msg);
+
+  TEST_PASSED();
+}
+
+// ----------------------------------------------------------------------
+
 // Area of a possibly empty or missing geometry
 
 // A tile to be contoured and the hash of the expected SVG representation of the
@@ -1116,6 +1217,7 @@ class tests : public tframe::tests
     contour->clearCache();
     TEST(tiles);
     TEST(empty_contour_with_minarea);
+    TEST(closed_range_and_cache);
     contour->clearCache();
     TEST(tile_speed);
     contour->clearCache();
