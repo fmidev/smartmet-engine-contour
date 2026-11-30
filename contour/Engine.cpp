@@ -42,6 +42,7 @@
 #include <trax/Smoother.h>
 #include <algorithm>
 #include <cmath>
+#include <cpl_error.h>
 #include <future>
 #include <iostream>
 #include <limits>
@@ -772,13 +773,15 @@ OGRGeometryPtr geos_to_ogr(const GeometryPtr &theGeom, OGRSpatialReference *theS
     auto *cwkb = reinterpret_cast<unsigned char *>(const_cast<char *>(wkb.c_str()));
 
     OGRGeometry* ogeom = nullptr;
+    CPLErrorReset();
     OGRErr err = OGRGeometryFactory::createFromWkb(cwkb, theSR, &ogeom);
 
     if (err != OGRERR_NONE)
     {
       // we assume createFromWkb does not destroy the spatial reference on failure
       delete theSR;
-      throw Fmi::Exception(BCP, "Failed to convert contoured WKB to OGRGeometry");
+      throw Fmi::Exception(BCP, "Failed to convert contoured WKB to OGRGeometry")
+          .addParameter("GDAL error", CPLGetLastErrorMsg());
     }
 
     if (theSR != nullptr)
