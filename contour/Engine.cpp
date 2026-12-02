@@ -1216,14 +1216,91 @@ std::shared_ptr<BaseGrid> make_contouring_grid(const NFmiDataMatrix<float> &theM
  */
 // ----------------------------------------------------------------------
 
+// ----------------------------------------------------------------------
+/*!
+ * \brief A rectangle of the data to be smoothed
+ *
+ * The values are read from the matrix like PaddedGrid does inside the data. Smoothing does
+ * not use the coordinates or the cell validity.
+ */
+// ----------------------------------------------------------------------
+
+class WindowGrid : public Trax::Grid
+{
+ public:
+  WindowGrid(const NFmiDataMatrix<float>& theMatrix, long theI0, long theJ0, long theW, long theH)
+      : itsMatrix(theMatrix),
+        itsNX(static_cast<long>(theMatrix.NX())),
+        itsI0(theI0),
+        itsJ0(theJ0),
+        itsWidth(theW),
+        itsHeight(theH)
+  {
+  }
+
+  double x(long /* i */, long /* j */) const override
+  {
+    return std::numeric_limits<double>::quiet_NaN();
+  }
+  double y(long /* i */, long /* j */) const override
+  {
+    return std::numeric_limits<double>::quiet_NaN();
+  }
+  float operator()(long i, long j) const override
+  {
+    if (i < 0 || j < 0 || i >= itsWidth || j >= itsHeight)
+      return std::numeric_limits<float>::quiet_NaN();
+    return itsMatrix[(itsI0 + i) % itsNX][itsJ0 + j];
+  }
+  void set(long /* i */, long /* j */, float /* z */) override
+  {
+    throw Fmi::Exception(BCP, "WindowGrid is read only");
+  }
+  bool valid(long /* i */, long /* j */) const override { return true; }
+  std::size_t width() const override { return itsWidth; }
+  std::size_t height() const override { return itsHeight; }
+
+ private:
+  const NFmiDataMatrix<float>& itsMatrix;
+  const long itsNX;
+  const long itsI0;
+  const long itsJ0;
+  const long itsWidth;
+  const long itsHeight;
+};
+
 bool is_smoothed(const Options &theOptions)
 {
   return ((theOptions.smoother && theOptions.smoother->active()) || theOptions.filter_size ||
           theOptions.filter_degree);
 }
 
-std::shared_ptr<const Trax::Grid> smooth_grid(const std::shared_ptr<BaseGrid> &data,
-                                              const Options &theOptions)
+// ----------------------------------------------------------------------
+/*!
+ * \brief How many cells away the data can change the smoothed value of a cell
+ *
+ * A boundary of the smoothed area changes the values this close to it. Box and median
+ * repeat a window of the radius, morphology runs two or four of them per pass, and
+ * Savitzky-Golay is a single window of half-width 1-6. One cell is added for safety.
+ */
+// ----------------------------------------------------------------------
+
+long smoothing_reach(const Options& theOptions)
+{
+  if (theOptions.smoother && theOptions.smoother->active())
+  {
+    const auto& opts = *theOptions.smoother;
+    long windows = 1;
+    if (opts.method == Trax::SmoothMethod::Morphology)
+      windows = (opts.morphology == Trax::MorphologyOp::OpenClose ? 4 : 2);
+    return static_cast<long>(opts.radius) * std::max(opts.passes, 1) * windows + 1;
+  }
+  const std::size_t size = theOptions.filter_size ? *theOptions.filter_size : 1;
+  return static_cast<long>(std::clamp<std::size_t>(size, 1, 6)) + 1;
+}
+
+std::shared_ptr<const Trax::Grid> smooth_grid(const std::shared_ptr<const Trax::Grid>& data,
+                                              const Options& theOptions)
 {
   if (theOptions.smoother && theOptions.smoother->active())
   {
@@ -1482,9 +1559,6 @@ std::vector<OGRGeometryPtr> Engine::Impl::contour(std::size_t theDataHash,
       coordinates = alt_coordinates.get();
     }
 
-    // Mask of all the cells for smoothing, the grids below refer to it
-    std::unique_ptr<Fmi::BoolMatrix> all_cells;
-
     // Helper data structure for contouring
     auto data = make_contouring_grid(
         theMatrix, alt_values.get(), *coordinates, valid_cells, analysis->shift);
@@ -1503,8 +1577,10 @@ std::vector<OGRGeometryPtr> Engine::Impl::contour(std::size_t theDataHash,
     //
     // The smoother must see the values around the cells to be contoured too, or
     // the contours change near the edges of a tile. A padded grid shows only the
-    // values of the cells to be contoured, hence a grid of all the cells is
-    // smoothed instead, and the padded grid then takes its values from the result.
+    // values of the cells to be contoured, hence the cells to be contoured and the
+    // data within the reach of the smoother around them are smoothed instead, and
+    // the padded grid then takes its values from the result. Inside the cells the
+    // result is the same as when smoothing the whole grid.
 
     std::shared_ptr<const Trax::Grid> contour_input = data;
 
@@ -1512,10 +1588,18 @@ std::vector<OGRGeometryPtr> Engine::Impl::contour(std::size_t theDataHash,
       contour_input = smooth_grid(data, theOptions);
     else if (is_smoothed(theOptions))
     {
-      all_cells.reset(new Fmi::BoolMatrix(valid_cells.width(), valid_cells.height(), true));
-      auto all_data =
-          make_contouring_grid(theMatrix, alt_values.get(), *coordinates, *all_cells, 0);
-      std::static_pointer_cast<PaddedGrid>(data)->values(smooth_grid(all_data, theOptions));
+      const long reach = smoothing_reach(theOptions);
+      const auto box = data->bbox();
+      const long i1 = std::max(0L, box[0] - reach);
+      const long j1 = std::max(0L, box[1] - reach);
+      const long i2 = std::min(static_cast<long>(data->width()) - 1, box[2] + reach);
+      const long j2 = std::min(static_cast<long>(data->height()) - 1, box[3] + reach);
+      if (i1 <= i2 && j1 <= j2)
+      {
+        const auto& matrix = (alt_values ? *alt_values : theMatrix);
+        auto window = std::make_shared<WindowGrid>(matrix, i1, j1, i2 - i1 + 1, j2 - j1 + 1);
+        std::static_pointer_cast<PaddedGrid>(data)->values(smooth_grid(window, theOptions), i1, j1);
+      }
     }
 
     Trax::Contour contourer;

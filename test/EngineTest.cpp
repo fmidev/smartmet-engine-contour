@@ -22,6 +22,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <ogr_api.h>
 #include <ogr_geometry.h>
@@ -1055,6 +1056,131 @@ void smoothed_tile()
   TEST_PASSED();
 }
 
+// A tile smooths only the data within the reach of the smoother around it. The isobands
+// inside the tile must be the same as when the whole grid is smoothed, for all smoothers,
+// boundary rules and for tiles both inside the grid and at its corner.
+
+void smoothed_tile_window()
+{
+  using namespace SmartMet;
+
+  const std::size_t nx = 60;
+  const std::size_t ny = 50;
+
+  auto coords = regular_grid(nx, ny);
+  // Waves with small scale noise and a hole of missing values near the tile edge
+  NFmiDataMatrix<float> values(nx, ny, 0.0F);
+  for (std::size_t j = 0; j < ny; j++)
+    for (std::size_t i = 0; i < nx; i++)
+      values[i][j] = 10 * std::sin(0.3 * i) * std::cos(0.25 * j) + ((7 * i + 13 * j) % 5);
+  for (std::size_t j = 18; j < 21; j++)
+    for (std::size_t i = 16; i < 19; i++)
+      values[i][j] = std::numeric_limits<float>::quiet_NaN();
+
+  Fmi::SpatialReference crs("EPSG:3067");
+
+  Fmi::DateTime t = Fmi::DateTime::from_string("2008-08-06 12:00");
+  Spine::Parameter temperature = TimeSeries::ParameterFactory::instance().parse("Temperature");
+  std::vector<Engine::Contour::Range> limits{Engine::Contour::Range(0.0, 5.0)};
+
+  struct Tile
+  {
+    const char* name;
+    double x1, y1, x2, y2;
+  };
+  // The grid covers 500000-559000 and 7000000-7049000
+  const Tile tiles[] = {{"inside", 517300, 7019600, 531700, 7031400},
+                        {"corner", 499000, 6999000, 508500, 7007500}};
+
+  auto test_smoother = [&](const std::string& theName,
+                           const Engine::Contour::Options& theOptions) -> std::string
+  {
+    const std::size_t hash = 456789;
+
+    contour->clearCache();
+    auto untiled = contour->contour(hash, crs, values, coords, theOptions).at(0);
+
+    for (const auto& tile : tiles)
+    {
+      OGRLinearRing ring;
+      ring.addPoint(tile.x1, tile.y1);
+      ring.addPoint(tile.x2, tile.y1);
+      ring.addPoint(tile.x2, tile.y2);
+      ring.addPoint(tile.x1, tile.y2);
+      ring.addPoint(tile.x1, tile.y1);
+      OGRPolygon rect;
+      rect.addRing(&ring);
+
+      contour->clearCache();
+      Fmi::Box box(tile.x1, tile.y1, tile.x2, tile.y2, 100, 100);
+      auto tiled = contour->contour(hash, crs, values, coords, box, theOptions).at(0);
+
+      if (!untiled || untiled->IsEmpty() || !tiled || tiled->IsEmpty())
+        return theName + " " + tile.name + ": the test is useless, the isoband is empty";
+
+      OGRGeometryPtr expected(untiled->Intersection(&rect));
+      OGRGeometryPtr obtained(tiled->Intersection(&rect));
+      const double area = geometry_area(expected);
+      if (area < 1000)
+        return theName + " " + tile.name + ": the test is useless, the isoband misses the tile";
+      OGRGeometryPtr difference(expected->SymDifference(obtained.get()));
+      const double diff = geometry_area(difference);
+      if (diff > 1e-3 * area)
+        return theName + " " + tile.name + ": the isobands inside the tile differ by area " +
+               std::to_string(diff) + " out of " + std::to_string(area);
+    }
+    return {};
+  };
+
+  std::vector<std::pair<std::string, Trax::SmoothOptions>> smoothers;
+  for (auto boundary : {Trax::SmoothBoundary::Normalized,
+                        Trax::SmoothBoundary::Replicate,
+                        Trax::SmoothBoundary::Reflect})
+  {
+    const std::string suffix = " boundary " + std::to_string(static_cast<int>(boundary));
+    Trax::SmoothOptions box;
+    box.method = Trax::SmoothMethod::Box;
+    box.boundary = boundary;
+    box.radius = 2;
+    box.passes = 3;
+    smoothers.emplace_back("box" + suffix, box);
+
+    Trax::SmoothOptions median;
+    median.method = Trax::SmoothMethod::Median;
+    median.boundary = boundary;
+    median.radius = 1;
+    median.passes = 2;
+    smoothers.emplace_back("median" + suffix, median);
+
+    Trax::SmoothOptions morphology;
+    morphology.method = Trax::SmoothMethod::Morphology;
+    morphology.boundary = boundary;
+    morphology.radius = 1;
+    morphology.passes = 1;
+    smoothers.emplace_back("morphology" + suffix, morphology);
+  }
+
+  std::string msg;
+  for (const auto& smoother : smoothers)
+  {
+    Engine::Contour::Options opt(temperature, t, limits);
+    opt.smoother = smoother.second;
+    if (!(msg = test_smoother(smoother.first, opt)).empty())
+      TEST_FAILED(msg);
+  }
+
+  for (std::size_t size : {1, 3, 6})
+  {
+    Engine::Contour::Options opt(temperature, t, limits);
+    opt.filter_size = size;
+    opt.filter_degree = 2;
+    if (!(msg = test_smoother("Savitzky-Golay " + std::to_string(size), opt)).empty())
+      TEST_FAILED(msg);
+  }
+
+  TEST_PASSED();
+}
+
 // ----------------------------------------------------------------------
 
 // Area of a possibly empty or missing geometry
@@ -1392,6 +1518,7 @@ class tests : public tframe::tests
     TEST(flipped_grid_tile);
     TEST(closed_range_and_cache);
     TEST(smoothed_tile);
+    TEST(smoothed_tile_window);
     contour->clearCache();
     TEST(tile_speed);
     contour->clearCache();

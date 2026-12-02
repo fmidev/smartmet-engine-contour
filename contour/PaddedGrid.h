@@ -41,9 +41,15 @@ class PaddedGrid : public BaseGrid
 
   void shell(double value) { itsMaxCoord = value; }
 
-  // Read the values of the cells to be contoured from another grid of the same size, for
-  // example from a smoothed one, instead of the matrix
-  void values(std::shared_ptr<const Trax::Grid> theValues) { itsValues = std::move(theValues); }
+  // Read the values of the cells to be contoured from another grid, for example from a
+  // smoothed one, instead of the matrix. The other grid may cover only a part of this one
+  // starting at column theI0 and row theJ0.
+  void values(std::shared_ptr<const Trax::Grid> theValues, long theI0 = 0, long theJ0 = 0)
+  {
+    itsValues = std::move(theValues);
+    itsValuesI0 = theI0;
+    itsValuesJ0 = theJ0;
+  }
   double shell() const override { return itsMaxCoord; }
 
   // Provide wrap-around capability for world data
@@ -71,6 +77,8 @@ class PaddedGrid : public BaseGrid
   const Fmi::BoolMatrix& itsValidCells;
   NFmiDataMatrix<float>& itsMatrix;
   std::shared_ptr<const Trax::Grid> itsValues;  // optional replacement for the matrix values
+  long itsValuesI0 = 0;                         // the position of itsValues in this grid
+  long itsValuesJ0 = 0;
   const std::size_t itsNX;     // coordinates width
   const std::size_t itsWidth;  // data width
   const std::size_t itsHeight;
