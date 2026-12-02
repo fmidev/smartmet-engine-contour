@@ -1183,6 +1183,63 @@ void smoothed_tile_window()
 
 // ----------------------------------------------------------------------
 
+// A smoothed tile of a large grid smooths only the tile and the data within the reach of the
+// smoother around it, not the whole grid
+
+void smoothed_tile_cells()
+{
+  using namespace SmartMet;
+
+  const std::size_t nx = 600;
+  const std::size_t ny = 600;
+
+  auto coords = regular_grid(nx, ny);
+  NFmiDataMatrix<float> values(nx, ny, 0.0F);
+  for (std::size_t j = 0; j < ny; j++)
+    for (std::size_t i = 0; i < nx; i++)
+      values[i][j] = 10 * std::sin(0.03 * i) * std::cos(0.025 * j) + ((7 * i + 13 * j) % 5);
+
+  Fmi::SpatialReference crs("EPSG:3067");
+  Fmi::DateTime t = Fmi::DateTime::from_string("2008-08-06 12:00");
+  Spine::Parameter temperature = TimeSeries::ParameterFactory::instance().parse("Temperature");
+  std::vector<Engine::Contour::Range> limits{Engine::Contour::Range(0.0, 5.0)};
+
+  // A tile of 100x100 cells in the middle of the grid (cells 250-350)
+  Fmi::Box box(750000, 7250000, 850000, 7350000, 256, 256);
+
+  Trax::SmoothOptions smoother;
+  smoother.method = Trax::SmoothMethod::Box;
+  smoother.radius = 2;
+  smoother.passes = 3;  // reach 2 x 3 + 1 = 7 cells
+
+  Engine::Contour::Options box_opt(temperature, t, limits);
+  box_opt.smoother = smoother;
+
+  Engine::Contour::Options sg_opt(temperature, t, limits);
+  sg_opt.filter_size = 3;
+  sg_opt.filter_degree = 2;
+
+  for (const auto* opt : {&box_opt, &sg_opt})
+  {
+    contour->clearCache();
+    const auto before = Engine::Contour::Engine::smoothedCells();
+    auto result = contour->contour(123456, crs, values, coords, box, *opt);
+    const auto cells = Engine::Contour::Engine::smoothedCells() - before;
+
+    if (result.empty() || !result[0] || result[0]->IsEmpty())
+      TEST_FAILED("the test is useless, the isoband in the tile is empty");
+
+    // About (100 + 2 x 7 + a few)^2 = 13000-15000 cells, the whole grid is 360000
+    if (cells == 0 || cells > 30000)
+      TEST_FAILED("Smoothing a 100x100 cell tile of a 600x600 grid smoothed " +
+                  std::to_string(cells) + " cells, expected at most 30000");
+  }
+
+  TEST_PASSED();
+}
+
+// ----------------------------------------------------------------------
+
 // Area of a possibly empty or missing geometry
 
 // A tile to be contoured and the hash of the expected SVG representation of the
@@ -1519,6 +1576,8 @@ class tests : public tframe::tests
     TEST(closed_range_and_cache);
     TEST(smoothed_tile);
     TEST(smoothed_tile_window);
+    contour->clearCache();
+    TEST(smoothed_tile_cells);
     contour->clearCache();
     TEST(tile_speed);
     contour->clearCache();

@@ -41,6 +41,7 @@
 #include <trax/SmoothOptions.h>
 #include <trax/Smoother.h>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cpl_error.h>
 #include <future>
@@ -1299,11 +1300,15 @@ long smoothing_reach(const Options& theOptions)
   return static_cast<long>(std::clamp<std::size_t>(size, 1, 6)) + 1;
 }
 
+// The number of grid cells smoothed so far, for the tests only
+std::atomic<std::size_t> smoothed_cells{0};
+
 std::shared_ptr<const Trax::Grid> smooth_grid(const std::shared_ptr<const Trax::Grid>& data,
                                               const Options& theOptions)
 {
   if (theOptions.smoother && theOptions.smoother->active())
   {
+    smoothed_cells.fetch_add(data->width() * data->height(), std::memory_order_relaxed);
     return Trax::smooth(data, *theOptions.smoother);
   }
   if (theOptions.filter_size || theOptions.filter_degree)
@@ -1312,6 +1317,7 @@ std::shared_ptr<const Trax::Grid> smooth_grid(const std::shared_ptr<const Trax::
     sg.method = Trax::SmoothMethod::SavitzkyGolay;
     sg.radius = static_cast<int>(theOptions.filter_size ? *theOptions.filter_size : 1);
     sg.degree = static_cast<int>(theOptions.filter_degree ? *theOptions.filter_degree : 1);
+    smoothed_cells.fetch_add(data->width() * data->height(), std::memory_order_relaxed);
     return Trax::smooth(data, sg);
   }
   return data;
@@ -1898,6 +1904,17 @@ CacheReportingStruct Engine::getCacheSizes() const
 void Engine::clearCache() const
 {
   itsImpl->clearCache();
+}
+
+// ----------------------------------------------------------------------
+/*!
+ * \brief The number of grid cells smoothed so far (for tests)
+ */
+// ----------------------------------------------------------------------
+
+std::size_t Engine::smoothedCells()
+{
+  return smoothed_cells.load(std::memory_order_relaxed);
 }
 
 // ----------------------------------------------------------------------

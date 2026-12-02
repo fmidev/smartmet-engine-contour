@@ -89,6 +89,9 @@ class Engine : public Spine::SmartMetEngine
   CacheReportingStruct getCacheSizes() const;
   void clearCache() const;
 
+  // The number of grid cells smoothed so far by all engines, for tests
+  static std::size_t smoothedCells();
+
  protected:
   void init() override;
   void shutdown() override;
