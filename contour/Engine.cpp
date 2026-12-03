@@ -1124,16 +1124,26 @@ std::vector<std::size_t> get_contour_cache_keys(std::size_t theDataHash,
   {
     auto hash = common_hash;
 
-    // TODO: Use generic code as in wms/Hash.h
-    if (theOptions.limits[i].lolimit)
-      Fmi::hash_combine(hash, Fmi::hash_value(*theOptions.limits[i].lolimit));
+    // Hash the effective limits exactly as they are contoured: a missing limit is -inf or
+    // +inf, and if both are missing the band of missing values NaN...NaN is contoured.
+    // Hashing a missing limit as a boolean would collide with the limit 0.
+    const auto &limits = theOptions.limits[i];
+    double lo = -std::numeric_limits<double>::infinity();
+    double hi = +std::numeric_limits<double>::infinity();
+    if (!limits.lolimit && !limits.hilimit)
+    {
+      lo = std::numeric_limits<double>::quiet_NaN();
+      hi = lo;
+    }
     else
-      Fmi::hash_combine(hash, Fmi::hash_value(false));
-
-    if (theOptions.limits[i].hilimit)
-      Fmi::hash_combine(hash, Fmi::hash_value(*theOptions.limits[i].hilimit));
-    else
-      Fmi::hash_combine(hash, Fmi::hash_value(false));
+    {
+      if (limits.lolimit)
+        lo = *limits.lolimit;
+      if (limits.hilimit)
+        hi = *limits.hilimit;
+    }
+    Fmi::hash_combine(hash, Fmi::hash_value(lo));
+    Fmi::hash_combine(hash, Fmi::hash_value(hi));
 
     hash_values[i] = hash;
   }
