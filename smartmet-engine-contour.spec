@@ -4,7 +4,7 @@
 Summary: SmartMet contour engine
 Name: %{SPECNAME}
 Version: 26.12.3
-Release: 1%{?dist}.fmi
+Release: 2%{?dist}.fmi
 License: MIT
 Group: SmartMet/Engines
 URL: https://github.com/fmidev/smartmet-engine-contour
@@ -28,11 +28,11 @@ BuildRequires: geos313-devel
 BuildRequires: make
 BuildRequires: rpm-build
 BuildRequires: libconfig17-devel
-BuildRequires: smartmet-library-gis-devel >= 26.10.16
-BuildRequires: smartmet-library-macgyver-devel >= 26.12.2
-BuildRequires: smartmet-library-trax-devel >= 26.12.2
-BuildRequires: smartmet-library-spine-devel >= 26.12.2
-BuildRequires: smartmet-library-timeseries-devel >= 26.12.2
+BuildRequires: smartmet-library-gis-devel >= 26.12.3
+BuildRequires: smartmet-library-macgyver-devel >= 26.12.3
+BuildRequires: smartmet-library-trax-devel >= 26.12.3
+BuildRequires: smartmet-library-spine-devel >= 26.12.3
+BuildRequires: smartmet-library-timeseries-devel >= 26.12.3
 BuildRequires: sparsehash-devel
 BuildRequires: zlib-devel
 Requires: %{smartmet_boost}-iostreams
@@ -40,12 +40,12 @@ Requires: %{smartmet_boost}-system
 Requires: %{smartmet_boost}-thread
 Requires: gdal312-libs
 Requires: geos313
-Requires: smartmet-library-gis >= 26.10.17
-Requires: smartmet-library-trax >= 26.12.2
-Requires: smartmet-library-macgyver >= 26.12.2
-Requires: smartmet-library-newbase >= 26.12.2
-Requires: smartmet-library-spine >= 26.12.2
-Requires: smartmet-library-timeseries >= 26.12.2
+Requires: smartmet-library-gis >= 26.12.3
+Requires: smartmet-library-trax >= 26.12.3
+Requires: smartmet-library-macgyver >= 26.12.3
+Requires: smartmet-library-newbase >= 26.12.3
+Requires: smartmet-library-spine >= 26.12.3
+Requires: smartmet-library-timeseries >= 26.12.3
 Requires: libconfig17
 
 Provides: %{SPECNAME}
@@ -62,15 +62,15 @@ Obsoletes: smartmet-brainstorm-contour-debuginfo < 16.11.1
 #TestRequires: geos313-devel
 #TestRequires: libjpeg-turbo-devel
 #TestRequires: libpng-devel
-#TestRequires: smartmet-engine-querydata
-#TestRequires: smartmet-engine-querydata-devel
+#TestRequires: smartmet-engine-querydata >= 26.12.3
+#TestRequires: smartmet-engine-querydata-devel >= 26.12.3
 #TestRequires: smartmet-library-regression
-#TestRequires: smartmet-library-spine-devel >= 26.12.2
-#TestRequires: smartmet-library-spine-devel >= 26.12.2
-#TestRequires: smartmet-library-macgyver >= 26.12.2
-#TestRequires: smartmet-library-timeseries-devel >= 26.12.2
-#TestRequires: smartmet-library-trax >= 26.12.2
-#TestRequires: smartmet-library-trax-devel >= 26.12.2
+#TestRequires: smartmet-library-spine-devel >= 26.12.3
+#TestRequires: smartmet-library-spine-devel >= 26.12.3
+#TestRequires: smartmet-library-macgyver >= 26.12.3
+#TestRequires: smartmet-library-timeseries-devel >= 26.12.3
+#TestRequires: smartmet-library-trax >= 26.12.3
+#TestRequires: smartmet-library-trax-devel >= 26.12.3
 #TestRequires: smartmet-test-data >= 26.8.26
 #TestRequires: zlib-devel
 
@@ -83,7 +83,7 @@ Summary: SmartMet %{SPECNAME} development headers
 Group: SmartMet/Development
 Provides: %{SPECNAME}-devel
 Requires: %{SPECNAME} = %{version}-%{release}
-Requires: smartmet-library-trax-devel >= 26.12.2
+Requires: smartmet-library-trax-devel >= 26.12.3
 Obsoletes: smartmet-brainstorm-contour-devel < 16.11.1
 %description -n %{SPECNAME}-devel
 SmartMet %{SPECNAME} development headers.
@@ -112,6 +112,9 @@ rm -rf $RPM_BUILD_ROOT
 %{_includedir}/smartmet/engines/%{DIRNAME}
 
 %changelog
+* Thu Dec 3 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.3-2.fmi
+- Repackaged due to the ABI change of the date library in macgyver
+
 * Thu Dec  3 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.3-1.fmi
 - Fixed the contour cache to distinguish a missing isoband limit from the limit 0
 
