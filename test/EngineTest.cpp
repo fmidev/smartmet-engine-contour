@@ -293,6 +293,64 @@ void fills()
 // Exercise the Trax grid smoother path (Options::smoother), independent of the
 // legacy Savitzky-Golay filter_size/filter_degree path.
 
+void open_limits()
+{
+  using namespace SmartMet;
+  using Fmi::Box;
+
+  auto q = qengine->get("pal_skandinavia");
+  Fmi::DateTime t = Fmi::DateTime::from_string("2008-08-06 12:00");
+  Spine::Parameter temperature = TimeSeries::ParameterFactory::instance().parse("Temperature");
+  q->param(temperature.number());
+
+  auto world1 = q->area().XYToWorldXY(q->area().BottomLeft());
+  auto world2 = q->area().XYToWorldXY(q->area().TopRight());
+  Box area(world1.X(), world1.Y(), world2.X(), world2.Y(), 100, 100);
+  std::size_t qhash = Engine::Querydata::hash_value(q);
+
+  auto crs = q->SpatialReference();
+  CoordinatesPtr coords = qengine->getWorldCoordinates(q);
+
+  // Temperature for 200808061200 UTC:
+  // Min:6.01 Mean:14.84 Max:25.95
+
+  // A missing limit is not the limit zero: nothing is below zero, everything is above it.
+  // The results must not share a cache entry.
+
+  std::string below;
+  std::string above;
+
+  for (int i = 0; i < 2; i++)
+  {
+    std::vector<Engine::Contour::Range> limits;
+    if (i == 0)
+      limits.push_back(Engine::Contour::Range(std::optional<double>(), std::optional<double>(0.0)));
+    else
+      limits.push_back(Engine::Contour::Range(std::optional<double>(0.0), std::optional<double>()));
+    Engine::Contour::Options opt(temperature, t, limits);
+
+    auto valueshash = qhash;
+    Fmi::hash_combine(valueshash, opt.data_hash_value());
+
+    auto matrix = qengine->getValues(q, valueshash, opt.time);
+    auto geom = *(contour->contour(qhash, crs, *matrix, *coords, opt).begin());
+    const std::string result = (geom ? Fmi::OGR::exportToSvg(*geom, area, 1) : std::string());
+    if (i == 0)
+      below = result;
+    else
+      above = result;
+  }
+
+  if (!below.empty())
+    TEST_FAILED("Isoband below zero should be empty, got " + below);
+  if (above.empty())
+    TEST_FAILED("Isoband above zero should cover the data, got nothing");
+
+  TEST_PASSED();
+}
+
+// ----------------------------------------------------------------------
+
 void trax_smoother()
 {
   using namespace SmartMet;
@@ -1046,6 +1104,7 @@ class tests : public tframe::tests
     TEST(lines);
     contour->clearCache();
     TEST(fills);
+    TEST(open_limits);
     contour->clearCache();
     TEST(trax_smoother);
     contour->clearCache();
