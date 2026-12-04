@@ -1,0 +1,39 @@
+{
+  "schema": "smartmet-config-schema/1",
+  "module": "engines.contour",
+  "package": "smartmet-engine-contour",
+  "format": "libconfig",
+  "doc": "Contour engine: isoline and isoband calculation caches and parallelism.",
+  "root": {
+    "type": "group",
+    "settings": {
+      "cache": {
+        "type": "group",
+        "mandatory": true,
+        "settings": {
+          "max_contours": { "type": "int", "mandatory": true, "min": 0, "doc": "Cached contours." },
+          "max_valid_cells_mbytes": {
+            "type": "int",
+            "default": 256,
+            "min": 0,
+            "rangeLevel": "error",
+            "unit": "MB",
+            "since": "26.8.3",
+            "doc": "Size of the cache of the masks of contoured cells, used by tiled requests."
+          }
+        }
+      },
+      "contour": {
+        "type": "group",
+        "settings": {
+          "threads": {
+            "type": "int",
+            "default": 0,
+            "since": "26.6.24",
+            "doc": "Default number of threads contouring the bands of one request, at most the number of cores; 0 or 1 = no parallelism."
+          }
+        }
+      }
+    }
+  }
+}
