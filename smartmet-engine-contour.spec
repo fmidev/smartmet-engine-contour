@@ -84,6 +84,11 @@ Group: SmartMet/Development
 Provides: %{SPECNAME}-devel
 Requires: %{SPECNAME} = %{version}-%{release}
 Requires: smartmet-library-trax-devel >= 26.12.3-3
+Requires: smartmet-library-gis-devel
+Requires: smartmet-library-newbase-devel
+Requires: smartmet-library-spine-devel
+Requires: smartmet-library-macgyver-devel
+Requires: libconfig17-devel
 Obsoletes: smartmet-brainstorm-contour-devel < 16.11.1
 %description -n %{SPECNAME}-devel
 SmartMet %{SPECNAME} development headers.
