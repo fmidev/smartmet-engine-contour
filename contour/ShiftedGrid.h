@@ -23,7 +23,6 @@ namespace Contour
 class ShiftedGrid : public BaseGrid
 {
  public:
-  ~ShiftedGrid() override = default;
   ShiftedGrid() = delete;
 
   ShiftedGrid(const ShiftedGrid&) = delete;

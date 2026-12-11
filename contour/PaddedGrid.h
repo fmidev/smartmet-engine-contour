@@ -27,7 +27,6 @@ namespace Contour
 class PaddedGrid : public BaseGrid
 {
  public:
-  ~PaddedGrid() override = default;
   PaddedGrid() = delete;
 
   PaddedGrid(const PaddedGrid&) = delete;
