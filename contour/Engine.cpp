@@ -1306,6 +1306,44 @@ std::vector<std::size_t> get_contour_cache_keys(std::size_t theDataHash,
 
 // ----------------------------------------------------------------------
 /*!
+ * \brief Test whether the grid goes around the globe
+ *
+ * The coordinates of a grid which goes around the globe jump from one edge of the map to
+ * the other inside the grid, and the last column of the grid continues at its first column:
+ * either the grid has the same meridian at both of its edges, or the coordinates have been
+ * given one more column for it. The two sides of the jump are then contoured one after the
+ * other and joined at the last and the first column.
+ *
+ * A grid which only crosses the edge of the map has the jump too, but its last and first
+ * columns are not neighbours. Joining the contours at them would draw the contours through
+ * the whole map from one edge of the grid to the other.
+ */
+// ----------------------------------------------------------------------
+
+bool goes_around_globe(const Fmi::CoordinateMatrix &theCoordinates)
+{
+  const auto nx = theCoordinates.width();
+
+  if (nx < 3 || theCoordinates.height() == 0)
+    return false;
+
+  // The middle row, as in the analysis of the grid: the rows at the poles may be distorted
+  const auto j = theCoordinates.height() / 2;
+
+  const auto distance = [&theCoordinates, j](std::size_t i1, std::size_t i2)
+  {
+    return std::hypot(theCoordinates.x(i1, j) - theCoordinates.x(i2, j),
+                      theCoordinates.y(i1, j) - theCoordinates.y(i2, j));
+  };
+
+  // The size of a grid cell. The jump may be in the first or in the last cell.
+  const auto cell_size = std::min(distance(0, 1), distance(nx - 2, nx - 1));
+
+  return distance(0, nx - 1) <= 0.01 * cell_size;
+}
+
+// ----------------------------------------------------------------------
+/*!
  * \brief Build the helper data structure for contouring
  *
  * The processed copy of the data is used if there is one.
@@ -1694,9 +1732,13 @@ std::vector<OGRGeometryPtr> Engine::Impl::contour(std::size_t theDataHash,
       coordinates = alt_coordinates.get();
     }
 
+    // The two sides of a jump in the coordinates are joined at the edges of the grid only if
+    // the grid goes around the globe. Otherwise the cell of the jump is just not contoured.
+    const auto shift =
+        (analysis->shift != 0 && goes_around_globe(*coordinates) ? analysis->shift : 0UL);
+
     // Helper data structure for contouring
-    auto data = make_contouring_grid(
-        theMatrix, alt_values.get(), *coordinates, valid_cells, analysis->shift);
+    auto data = make_contouring_grid(theMatrix, alt_values.get(), *coordinates, valid_cells, shift);
 
     // Smoothing is delayed until this point. Two independent paths are
     // supported; the grid handed to the contourer is the smoothed one. Neither
@@ -1719,7 +1761,7 @@ std::vector<OGRGeometryPtr> Engine::Impl::contour(std::size_t theDataHash,
 
     std::shared_ptr<const Trax::Grid> contour_input = data;
 
-    if (analysis->shift != 0)
+    if (shift != 0)
       contour_input = smooth_grid(data, theOptions);
     else if (is_smoothed(theOptions))
     {

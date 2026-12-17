@@ -1812,6 +1812,57 @@ void globe_views()
   TEST_PASSED();
 }
 
+// A grid over the antimeridian does not go around the globe. Its coordinates jump from one
+// edge of a world map to the other, but its own western and eastern edges are not neighbours,
+// and the contours of the two parts of the map must not be joined at them.
+
+void antimeridian_grid()
+{
+  using namespace SmartMet;
+
+  Fmi::DateTime t = Fmi::DateTime::from_string("2008-08-06 12:00");
+  Spine::Parameter temperature = TimeSeries::ParameterFactory::instance().parse("Temperature");
+
+  // One isoband for all the values
+  std::vector<Engine::Contour::Range> limits{Engine::Contour::Range(0.0, 20.0)};
+
+  Fmi::SpatialReference crs("EPSG:3857");
+  Fmi::CoordinateTransformation transformation("WGS84", crs);
+
+  std::string msg;
+
+  // Grids of one degree, 20 degrees eastwards from the given meridian between 10S and 10N
+  for (const double west : {150.0, 170.0, 175.0})
+  {
+    const std::size_t nx = 21;
+    const std::size_t ny = 21;
+    Fmi::CoordinateMatrix coords(nx, ny, west, -10, west + 20, 10);
+    coords.transform(transformation);
+    NFmiDataMatrix<float> values(nx, ny, 10.0F);
+
+    const auto degree = coords.x(1, 0) - coords.x(0, 0);
+    const auto height = coords.y(0, ny - 1) - coords.y(0, 0);
+
+    Engine::Contour::Options opt(temperature, t, limits);
+    contour->clearCache();
+    auto geom = contour->contour(456789 + west, crs, values, coords, opt).at(0);
+
+    // The isoband covers the grid, except for the cell at the antimeridian whose coordinates
+    // are at the opposite edges of the map
+    const double expected = (west + 20 > 180 ? 19 : 20);
+    const double width = (geom && !geom->IsEmpty() ? geometry_area(geom) / (degree * height) : 0);
+
+    if (std::abs(width - expected) > 1e-6)
+      msg += "\n\tThe isoband of the grid from " + std::to_string(west) + "E covers " +
+             std::to_string(width) + " degrees of longitude instead of " + std::to_string(expected);
+  }
+
+  if (!msg.empty())
+    TEST_FAILED("A grid over the antimeridian is contoured wrong:" + msg);
+
+  TEST_PASSED();
+}
+
 // Test driver
 class tests : public tframe::tests
 {
@@ -1838,6 +1889,7 @@ class tests : public tframe::tests
     TEST(pacific_bbox);
     contour->clearCache();
     TEST(globe_views);
+    TEST(antimeridian_grid);
     contour->clearCache();
     TEST(tiles);
     TEST(empty_contour_with_minarea);
