@@ -41,6 +41,8 @@ Tests compile with `-O0 -g` and link against the locally built `contour.so` plus
 - `NormalGrid` — regular matrix with optional world-data wraparound
 - `PaddedGrid` — surrounded by NaN-filled cells for missing-data isobands outside grid bounds
 - `ShiftedGrid` — handles globe data with column wraparound shift
+- `CutGrid` — a view of a smoothed `ShiftedGrid` which adds the parts of the cell cut by the
+  edges of the map to both edges (`Trax::Grid` directly, not a `BaseGrid`)
 
 **Smoothing** — Two paths, both producing a new grid via `Trax::smooth` (see `Engine::contour`):
 the `Options::smoother` path (box / median / morphology) takes precedence; otherwise the legacy

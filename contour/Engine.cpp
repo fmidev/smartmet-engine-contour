@@ -7,6 +7,7 @@
 #include "Engine.h"
 #include "BaseGrid.h"
 #include "Config.h"
+#include "CutGrid.h"
 #include "Options.h"
 #include "PaddedGrid.h"
 #include "ShiftedGrid.h"
@@ -1769,11 +1770,19 @@ std::vector<OGRGeometryPtr> Engine::Impl::contour(std::size_t theDataHash,
     // data within the reach of the smoother around them are smoothed instead, and
     // the padded grid then takes its values from the result. Inside the cells the
     // result is the same as when smoothing the whole grid.
+    //
+    // The edges of the map cut the cell at the jump of a shifted grid in two. The grid is
+    // smoothed as a whole, and the parts of the cell are then added to the edges of the map.
 
     std::shared_ptr<const Trax::Grid> contour_input = data;
 
     if (shift != 0)
-      contour_input = smooth_grid(data, theOptions);
+      contour_input = CutGrid::create(smooth_grid(data, theOptions),
+                                      theCoordinates,
+                                      theOutputCRS,
+                                      theClipBox,
+                                      all_valid,
+                                      theOptions.interpolation);
     else if (is_smoothed(theOptions))
     {
       const long reach = smoothing_reach(theOptions);

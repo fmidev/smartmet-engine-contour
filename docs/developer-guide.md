@@ -86,7 +86,9 @@ std::vector<OGRGeometryPtr> crossection(NFmiFastQueryInfo& q, [const Spine::Para
 2. Apply multiplier and offset, then smoothing, to get the grid to contour.
 3. Choose a grid wrapper: `NormalGrid`; `PaddedGrid` (surrounded by missing values, so that
    open-ended isobands close at the grid edge); or `ShiftedGrid` (global data wrapping
-   around the date line).
+   around the date line). The edges of the map cut the cell of a shifted grid at the jump
+   from one edge of the map to the other in two; after smoothing, `CutGrid` adds the parts
+   of the cell to both edges of the map, so that the data reaches both edges.
 4. Get the **valid-cells mask** for the clip box from its cache (it depends only on the
    coordinates, the CRS and the box, so all parameters and times of a tile share it).
 5. Run trax over the valid cells, build the geometries, and optionally validate,

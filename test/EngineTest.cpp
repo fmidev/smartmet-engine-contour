@@ -3,6 +3,7 @@
 #include <boost/timer/timer.hpp>
 #include <engines/querydata/Engine.h>
 #include <engines/querydata/Q.h>
+#include <fmt/format.h>
 #include <gis/Box.h>
 #include <gis/CoordinateMatrix.h>
 #include <gis/CoordinateTransformation.h>
@@ -1942,6 +1943,226 @@ void pacific_seam()
   TEST_PASSED();
 }
 
+// The part of the box covered by the geometry
+
+double box_coverage(const OGRGeometryPtr& theGeom, double x1, double y1, double x2, double y2)
+{
+  if (!theGeom || theGeom->IsEmpty())
+    return 0;
+  OGRGeometryPtr clipped(Fmi::OGR::polyclip(*theGeom, Fmi::Box(x1, y1, x2, y2, 100, 100)));
+  return geometry_area(clipped) / ((x2 - x1) * (y2 - y1));
+}
+
+// A grid of the given step in degrees around the globe from the given meridian eastwards
+// between 65S and 65N, with the first column repeated after the last one as in global querydata
+
+Fmi::CoordinateMatrix grid_around_globe(const Fmi::CoordinateTransformation& theTransformation,
+                                        double theFirstMeridian,
+                                        double theStep)
+{
+  const auto nx = static_cast<std::size_t>(std::lround(360 / theStep)) + 1;
+  const auto ny = static_cast<std::size_t>(std::lround(130 / theStep)) + 1;
+  Fmi::CoordinateMatrix coords(nx, ny, theFirstMeridian, -65, theFirstMeridian + 360, 65);
+  coords.transform(theTransformation);
+  return coords;
+}
+
+// The coordinates of a grid around the globe jump from one edge of the map to the other inside
+// the grid, unless the map happens to begin where the grid begins. The edges of the map cut the
+// cell at the jump in two: one part of it is at the eastern edge of the map and the other part
+// at the western edge. The data must reach both edges, whether the cut is at a column of the
+// grid or between two columns.
+
+void cut_cell()
+{
+  using namespace SmartMet;
+
+  Fmi::DateTime t = Fmi::DateTime::from_string("2008-08-06 12:00");
+  Spine::Parameter temperature = TimeSeries::ParameterFactory::instance().parse("Temperature");
+
+  // One isoband for all the values
+  std::vector<Engine::Contour::Range> limits{Engine::Contour::Range(0.0, 20.0)};
+  NFmiDataMatrix<float> values(360, 131, 10.0F);
+
+  std::string msg;
+  std::size_t hash = 678901;
+
+  // Maps of cylindrical systems from the western edge to the eastern edge, and the meridian
+  // the grid begins from. The cut is at a column of the grid or in the middle of a cell. The
+  // coordinates of EPSG:4326 do not jump at the antimeridian unless the data is projected to
+  // it, the data in EPSG:4326 is tested below. The grids are of one degree, the jump of a
+  // coarser grid would not be found.
+
+  struct Map
+  {
+    const char* crs;
+    double first;
+    double west;
+    double east;
+  };
+
+  const std::vector<Map> maps = {{"EPSG:3857", 0, -180, 180},
+                                 {"EPSG:3857", 0.5, -180, 180},
+                                 // The globe from the prime meridian and from 162E
+                                 {"EPSG:3857", -180, 0, 360},
+                                 {"EPSG:3857", -179.5, 0, 360},
+                                 {"EPSG:3857", -180, -198, 162}};
+
+  for (const auto& map : maps)
+  {
+    Fmi::SpatialReference crs(map.crs);
+    Fmi::CoordinateTransformation transformation("WGS84", crs);
+    auto coords = grid_around_globe(transformation, map.first, 1);
+
+    // The length of a degree of longitude, and the parallels 10S and 10N
+    double degree = 1;
+    double y1 = -10;
+    transformation.transform(degree, y1);
+    double x = 0;
+    double y2 = 10;
+    transformation.transform(x, y2);
+
+    Engine::Contour::Options opt(temperature, t, limits);
+    opt.bbox = Fmi::BBox(map.west * degree, map.east * degree, coords.y(0, 0), coords.y(0, 130));
+    contour->clearCache();
+    auto geom = contour->contour(++hash, crs, values, coords, opt).at(0);
+
+    for (const double lon : {map.west, map.east - 10})
+    {
+      const auto part = box_coverage(geom, lon * degree, y1, (lon + 10) * degree, y2);
+      if (std::abs(part - 1) > 1e-6)
+        msg += fmt::format(
+            "\n\t{}, the grid from {} in the map {}...{}: the data covers {:.9f} % of the "
+            "longitudes {}...{}",
+            map.crs,
+            map.first,
+            map.west,
+            map.east,
+            100 * part,
+            lon,
+            lon + 10);
+    }
+  }
+
+  // The global GFS data from 0 to 360 in a map from 180W to 180E, as projected by the
+  // querydata engine. The cut is at a column of the grid.
+
+  auto q = qengine->get("gfs");
+  q->firstTime();
+  const auto time = q->validTime();
+  q->param(temperature.number());
+  const auto qhash = Engine::Querydata::hash_value(q);
+
+  for (const char* name : {"EPSG:3857", "EPSG:4326"})
+  {
+    Fmi::SpatialReference crs(name);
+    Fmi::CoordinateTransformation transformation("WGS84", crs);
+    auto coords = qengine->getWorldCoordinates(q, crs);
+
+    double degree = 1;
+    double y1 = -10;
+    transformation.transform(degree, y1);
+    double x = 0;
+    double y2 = 10;
+    transformation.transform(x, y2);
+    double south = -80;
+    transformation.transform(x, south);
+    double north = 80;
+    transformation.transform(x, north);
+
+    // An isoband for all the values
+    std::vector<Engine::Contour::Range> all{Engine::Contour::Range(-200.0, 200.0)};
+    Engine::Contour::Options opt(temperature, time, all);
+    opt.bbox = Fmi::BBox(-180 * degree, 180 * degree, south, north);
+
+    auto valueshash = qhash;
+    Fmi::hash_combine(valueshash, opt.data_hash_value());
+    auto matrix = qengine->getValues(q, valueshash, opt.time);
+
+    contour->clearCache();
+    auto geom = contour->contour(qhash, crs, *matrix, *coords, opt).at(0);
+
+    for (const double lon : {-180.0, 179.0})
+    {
+      const auto part = box_coverage(geom, lon * degree, y1, (lon + 1) * degree, y2);
+      if (std::abs(part - 1) > 1e-6)
+        msg += fmt::format(
+            "\n\t{}, GFS in the map -180...180: the data covers {:.9f} % of the longitudes "
+            "{}...{}",
+            name,
+            100 * part,
+            lon,
+            lon + 1);
+    }
+  }
+
+  // World maps of pseudocylindrical projections end at the meridian opposite to the central
+  // meridian. The data must cover the map between the meridians at its edges, without going
+  // over them.
+
+  struct World
+  {
+    const char* crs;
+    double lon0;
+    double first;
+  };
+
+  const std::vector<World> worlds = {
+      {"+proj=moll +lon_0=0 +datum=WGS84 +units=m +no_defs +type=crs", 0, 0},
+      {"+proj=moll +lon_0=0 +datum=WGS84 +units=m +no_defs +type=crs", 0, 0.5},
+      {"+proj=natearth +lon_0=90 +datum=WGS84 +units=m +no_defs +type=crs", 90, 0},
+      {"+proj=natearth +lon_0=90 +datum=WGS84 +units=m +no_defs +type=crs", 90, 0.5},
+      {"+proj=robin +lon_0=-150 +datum=WGS84 +units=m +no_defs +type=crs", -150, 0},
+      {"+proj=robin +lon_0=-150 +datum=WGS84 +units=m +no_defs +type=crs", -150, 0.5}};
+
+  for (const auto& world : worlds)
+  {
+    Fmi::SpatialReference crs(world.crs);
+    Fmi::CoordinateTransformation transformation("WGS84", crs);
+    auto coords = grid_around_globe(transformation, world.first, 1);
+
+    // The area between the meridians at the edges of the map: up along the western edge and
+    // down along the eastern edge
+    std::vector<double> xs;
+    std::vector<double> ys;
+    for (int j = 0; j <= 130; j++)
+    {
+      xs.push_back(world.lon0 - 180 + 1e-9);
+      ys.push_back(-65.0 + j);
+    }
+    for (int j = 130; j >= 0; j--)
+    {
+      xs.push_back(world.lon0 + 180 - 1e-9);
+      ys.push_back(-65.0 + j);
+    }
+    transformation.transform(xs, ys);
+
+    double expected = 0;
+    for (std::size_t k = 0; k < xs.size(); k++)
+    {
+      const auto next = (k + 1) % xs.size();
+      expected += xs[k] * ys[next] - xs[next] * ys[k];
+    }
+    expected = std::abs(expected) / 2;
+
+    Engine::Contour::Options opt(temperature, t, limits);
+    contour->clearCache();
+    auto geom = contour->contour(++hash, crs, values, coords, opt).at(0);
+
+    const auto part = geometry_area(geom) / expected;
+    if (std::abs(part - 1) > 1e-6)
+      msg += fmt::format("\n\t{}, the grid from {}: the data covers {:.4f} % of the map",
+                         world.crs,
+                         world.first,
+                         100 * part);
+  }
+
+  if (!msg.empty())
+    TEST_FAILED("The data should reach both edges of the map:" + msg);
+
+  TEST_PASSED();
+}
+
 // Test driver
 class tests : public tframe::tests
 {
@@ -1970,6 +2191,7 @@ class tests : public tframe::tests
     TEST(globe_views);
     TEST(antimeridian_grid);
     TEST(pacific_seam);
+    TEST(cut_cell);
     contour->clearCache();
     TEST(tiles);
     TEST(empty_contour_with_minarea);
