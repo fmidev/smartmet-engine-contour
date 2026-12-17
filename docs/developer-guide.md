@@ -77,7 +77,8 @@ std::vector<OGRGeometryPtr> crossection(NFmiFastQueryInfo& q, [const Spine::Para
 | `validate`, `strict`, `desliver` | OGC-validate the result; fail instead of repairing; remove slivers. |
 | `subdivide` | Subdivide cells for smoother output. |
 | `threads` | Contour in parallel (band-parallel in trax); defaults to `contour.threads`. |
-| `parameter`, `time`, `level`, `bbox` | Descriptive; part of the options' hash. |
+| `parameter`, `time`, `level` | Descriptive; part of the options' hash. |
+| `bbox` | The box of the requested map in the output coordinates. Global data is turned around the globe to cover a map which reaches beyond the bounds of WebMercator or of geographic coordinates, for example a map across the antimeridian. Part of the contour cache key. |
 
 ## 4. What contour() does
 

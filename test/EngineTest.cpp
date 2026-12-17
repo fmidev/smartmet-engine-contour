@@ -1777,11 +1777,15 @@ void globe_views()
     const auto y4 = coords.y(0, 25);
     const auto degree = (coords.x(nx - 1, 0) - coords.x(0, 0)) / 360;
 
+    // The cache is not cleared between the maps: the same data is turned differently for
+    // each of them, and a map must not get the contours of another one from the cache.
+
+    contour->clearCache();
+
     for (const auto &view : views)
     {
       Engine::Contour::Options opt(temperature, t, limits);
       opt.bbox = Fmi::BBox(view.west * degree, view.east * degree, y1, y4);
-      contour->clearCache();
       auto geom = contour->contour(345678, crs, values, coords, opt).at(0);
 
       // The part of the box covered by the isoband of all the values

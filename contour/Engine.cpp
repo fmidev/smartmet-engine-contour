@@ -1589,6 +1589,16 @@ std::vector<OGRGeometryPtr> Engine::Impl::contour(std::size_t theDataHash,
     auto contour_hash = theDataHash;
     Fmi::hash_combine(contour_hash, theClipBox.hashValue());
 
+    // The box of the map decides how global data is turned around the globe
+
+    if (theOptions.bbox)
+    {
+      Fmi::hash_combine(contour_hash, Fmi::hash_value(theOptions.bbox->west));
+      Fmi::hash_combine(contour_hash, Fmi::hash_value(theOptions.bbox->east));
+      Fmi::hash_combine(contour_hash, Fmi::hash_value(theOptions.bbox->south));
+      Fmi::hash_combine(contour_hash, Fmi::hash_value(theOptions.bbox->north));
+    }
+
     auto contour_cache_keys = get_contour_cache_keys(contour_hash, theOutputCRS, theOptions);
 
     // An isoband which includes its upper limit differs from the same isoband without it
