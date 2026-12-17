@@ -4,6 +4,7 @@
 #include <gis/CoordinateMatrix.h>
 #include <macgyver/Exception.h>
 #include <algorithm>
+#include <cmath>
 #include <limits>
 
 namespace SmartMet
@@ -42,7 +43,10 @@ PaddedGrid::PaddedGrid(NFmiDataMatrix<float>& theMatrix,
   itsBBox[3] = box[3] + 1;
 }
 
-// Provide wrap-around capability for world data
+// Provide wrap-around capability for world data. The padding rows and columns continue the
+// first and last rows and columns of the cells to be contoured outwards. The rows and columns
+// beyond those may be outside the projection, for example the antipode of the center of a
+// polar Lambert azimuthal equal area projection has no coordinates.
 
 double PaddedGrid::x(long i, long j) const
 {
@@ -51,7 +55,7 @@ double PaddedGrid::x(long i, long j) const
   if (i >= maxi() + 1)
     return itsMaxCoord;
 
-  auto pos = std::min(std::max(0L, j), maxj());
+  auto pos = std::min(std::max(minj() + 1, j), maxj());
   return itsCoords.x(i, pos);
 }
 
@@ -62,7 +66,7 @@ double PaddedGrid::y(long i, long j) const
   if (j >= maxj() + 1)
     return itsMaxCoord;
 
-  auto pos = std::min(std::max(0L, i), maxi());
+  auto pos = std::min(std::max(mini() + 1, i), maxi());
   return itsCoords.y(pos, j);
 }
 
@@ -77,8 +81,12 @@ float PaddedGrid::operator()(long i, long j) const
 
 bool PaddedGrid::valid(long i, long j) const
 {
+  // The padding is full of NaN values, and valid if its cells have coordinates: the edges of
+  // the cells to be contoured may have points outside the projection
   if (i <= mini() || i >= maxi() || j <= minj() || j >= maxj())
-    return true;  // but full of NaN
+    return (!std::isnan(x(i, j)) && !std::isnan(x(i + 1, j)) && !std::isnan(x(i, j + 1)) &&
+            !std::isnan(x(i + 1, j + 1)) && !std::isnan(y(i, j)) && !std::isnan(y(i + 1, j)) &&
+            !std::isnan(y(i, j + 1)) && !std::isnan(y(i + 1, j + 1)));
   return itsValidCells(i, j);
 }
 
