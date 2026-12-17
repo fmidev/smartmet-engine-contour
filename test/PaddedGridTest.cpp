@@ -129,9 +129,11 @@ void missing()
   if (results.size() != 1)
     TEST_FAILED("Failed to contour missing area");
 
+  // The padding points are evenly spaced along the edges of the shell
   string ok =
-      "POLYGON ((-2 -2,-2 -1,-2 1,-2 2,-1 2,1 2,2 2,2 1,2 -1,2 -2,1 -2,-1 -2,-2 -2),(1 -1,1 1,-1 "
-      "1,1 -1))";
+      "POLYGON ((-2 -2,-2 -0.6666666666666667,-2 0.6666666666666665,-2 2,-0.6666666666666667 "
+      "2,0.6666666666666665 2,2 2,2 0.6666666666666665,2 -0.6666666666666667,2 -2,"
+      "0.6666666666666665 -2,-0.6666666666666667 -2,-2 -2),(1 -1,1 1,-1 1,1 -1))";
   auto wkt = results[0].wkt();
   if (wkt != ok)
     TEST_FAILED("Incorrect result: " + wkt + " <> " + ok);

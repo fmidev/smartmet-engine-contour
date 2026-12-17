@@ -43,10 +43,12 @@ PaddedGrid::PaddedGrid(NFmiDataMatrix<float>& theMatrix,
   itsBBox[3] = box[3] + 1;
 }
 
-// Provide wrap-around capability for world data. The padding rows and columns continue the
-// first and last rows and columns of the cells to be contoured outwards. The rows and columns
-// beyond those may be outside the projection, for example the antipode of the center of a
-// polar Lambert azimuthal equal area projection has no coordinates.
+// The padding rows and columns are on the edges of a square far outside the data, which
+// Trax recognizes from the coordinates at its edges. The isoband of missing values covers
+// the padding, and its outer ring goes along the edges of the square. The points are evenly
+// spaced along the edges so that the ring goes around the square once: the rows of a grid
+// do not go from west to east everywhere, for example in a polar map the rows of global
+// latlon data are circles around the pole.
 
 double PaddedGrid::x(long i, long j) const
 {
@@ -54,9 +56,10 @@ double PaddedGrid::x(long i, long j) const
     return -itsMaxCoord;
   if (i >= maxi() + 1)
     return itsMaxCoord;
-
-  auto pos = std::min(std::max(minj() + 1, j), maxj());
-  return itsCoords.x(i, pos);
+  if (j <= minj() || j >= maxj() + 1)
+    return itsMaxCoord *
+           (2.0 * static_cast<double>(i - mini()) / static_cast<double>(maxi() + 1 - mini()) - 1);
+  return itsCoords.x(i, j);
 }
 
 double PaddedGrid::y(long i, long j) const
@@ -65,9 +68,10 @@ double PaddedGrid::y(long i, long j) const
     return -itsMaxCoord;
   if (j >= maxj() + 1)
     return itsMaxCoord;
-
-  auto pos = std::min(std::max(mini() + 1, i), maxi());
-  return itsCoords.y(pos, j);
+  if (i <= mini() || i >= maxi() + 1)
+    return itsMaxCoord *
+           (2.0 * static_cast<double>(j - minj()) / static_cast<double>(maxj() + 1 - minj()) - 1);
+  return itsCoords.y(i, j);
 }
 
 float PaddedGrid::operator()(long i, long j) const

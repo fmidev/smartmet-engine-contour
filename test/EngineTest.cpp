@@ -1762,11 +1762,10 @@ void pole()
         continue;
       OGRGeometryPtr clipped(Fmi::OGR::polyclip(*geom, Fmi::Box(-d, -d, d, d, 100, 100)));
 
-      // The isoband of missing values covers the cells padding the grid outside the data,
-      // which overlap far outside a polar map, and only its part in the map is checked
+      // The isoband of missing values covers the cells padding the grid far outside the map,
+      // whose rows are circles around the pole
       const auto& limit = limits[k];
-      const bool valid = (limit.lolimit ? geom->IsValid() : (!clipped || clipped->IsValid()));
-      if (!valid)
+      if (!geom->IsValid())
         TEST_FAILED(fmt::format("{}: the isoband {} is not valid",
                                 name,
                                 limit.lolimit
