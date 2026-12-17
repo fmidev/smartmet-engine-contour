@@ -4,7 +4,7 @@
 Summary: SmartMet contour engine
 Name: %{SPECNAME}
 Version: 26.12.17
-Release: 1%{?dist}.fmi
+Release: 2%{?dist}.fmi
 License: MIT
 Group: SmartMet/Engines
 URL: https://github.com/fmidev/smartmet-engine-contour
@@ -120,6 +120,9 @@ rm -rf $RPM_BUILD_ROOT
 %{_includedir}/smartmet/engines/%{DIRNAME}
 
 %changelog
+* Thu Dec 17 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.17-2.fmi
+- Fixed world maps of global data whose edges cut the data, such as a map from 180W to 180E of data from 0 to 360, or a Mollweide map of data from 0 to 360 centered elsewhere than on the antimeridian: the grid cell cut by the edges was not drawn, leaving a strip without data at one or both edges of the map
+
 * Thu Dec 17 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.17-1.fmi
 - Fixed maps in polar coordinate systems such as EPSG:3413: a band of the map was moved elsewhere as if the globe were turned for a Pacific view
 - Fixed WebMercator and latlon maps which reach beyond the antimeridian: a map which also crosses the prime meridian lost the data on one side of it, a map west of the antimeridian had a gap at it, and a map more than half a globe away was empty
