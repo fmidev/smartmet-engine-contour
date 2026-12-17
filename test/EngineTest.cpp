@@ -824,10 +824,19 @@ double geometry_area(const OGRGeometryPtr &theGeom)
 
 Fmi::CoordinateMatrix regular_grid(std::size_t nx, std::size_t ny)
 {
+  return {nx, ny, 500000.0, 7000000.0, 500000.0 + 1000.0 * (nx - 1), 7000000.0 + 1000.0 * (ny - 1)};
+}
+
+// The same grid filled point by point, as for example the coordinates of stations are. Its
+// hash value is bad, since the hash value of a coordinate matrix does not describe the
+// coordinates changed with set().
+
+Fmi::CoordinateMatrix grid_set_by_point(std::size_t nx, std::size_t ny, double x0, double y0)
+{
   Fmi::CoordinateMatrix coords(nx, ny);
   for (std::size_t j = 0; j < ny; j++)
     for (std::size_t i = 0; i < nx; i++)
-      coords.set(i, j, 500000.0 + 1000.0 * i, 7000000.0 + 1000.0 * j);
+      coords.set(i, j, x0 + 1000.0 * i, y0 + 1000.0 * j);
   return coords;
 }
 
@@ -910,6 +919,74 @@ void closed_range_and_cache()
 
 // ----------------------------------------------------------------------
 
+// A bad hash value cannot tell grids or data apart, hence nothing may be cached by it: neither
+// the analysis of a grid, its cells to be contoured nor the contours.
+
+void bad_hashes()
+{
+  using namespace SmartMet;
+
+  const std::size_t nx = 3;
+  const std::size_t ny = 3;
+  const double full_area = 2000.0 * 2000.0;
+
+  Fmi::SpatialReference crs("EPSG:3067");
+  Fmi::DateTime t = Fmi::DateTime::from_string("2008-08-06 12:00");
+  Spine::Parameter temperature = TimeSeries::ParameterFactory::instance().parse("Temperature");
+  Engine::Contour::Options opt(
+      temperature, t, std::vector<Engine::Contour::Range>{Engine::Contour::Range(0.0, 2.0)});
+
+  NFmiDataMatrix<float> ones(nx, ny, 1.0F);
+  NFmiDataMatrix<float> fives(nx, ny, 5.0F);
+
+  // Two grids of the same size 100 km apart
+
+  auto west = grid_set_by_point(nx, ny, 500000, 7000000);
+  auto east = grid_set_by_point(nx, ny, 600000, 7000000);
+  if (west.hashValue() != Fmi::bad_hash || east.hashValue() != Fmi::bad_hash)
+    TEST_FAILED("The hash value of a grid filled point by point should be bad, as in gis 26.12.17");
+
+  contour->clearCache();
+
+  // The western grid has no cells in a tile of the eastern grid, which has all its cells there
+
+  Fmi::Box tile(600000, 7000000, 602000, 7002000, 100, 100);
+  auto area = geometry_area(contour->contour(1001, crs, ones, west, tile, opt).at(0));
+  if (area != 0)
+    TEST_FAILED("The western grid should have nothing in the tile, got area " +
+                std::to_string(area));
+  area = geometry_area(contour->contour(1002, crs, ones, east, tile, opt).at(0));
+  if (std::abs(area - full_area) > 1)
+    TEST_FAILED("The eastern grid should fill the tile after the western grid, got area " +
+                std::to_string(area));
+
+  // The contours of the same data on a grid with a bad hash value are calculated anew
+
+  auto geom = contour->contour(2001, crs, ones, west, opt).at(0);
+  geom = contour->contour(2001, crs, ones, east, opt).at(0);
+  OGREnvelope env;
+  if (geom && !geom->IsEmpty())
+    geom->getEnvelope(&env);
+  if (!geom || geom->IsEmpty() || env.MinX < 600000 - 1)
+    TEST_FAILED("The isoband of the eastern grid should begin at x=600000, got x=" +
+                std::to_string(env.MinX));
+
+  // The contours of data with a bad hash value are calculated anew
+
+  auto coords = regular_grid(nx, ny);
+  area = geometry_area(contour->contour(Fmi::bad_hash, crs, ones, coords, opt).at(0));
+  if (std::abs(area - full_area) > 1)
+    TEST_FAILED("The values 1 should fill the isoband 0...2, got area " + std::to_string(area));
+  area = geometry_area(contour->contour(Fmi::bad_hash, crs, fives, coords, opt).at(0));
+  if (area != 0)
+    TEST_FAILED("The values 5 should have nothing in the isoband 0...2, got area " +
+                std::to_string(area));
+
+  TEST_PASSED();
+}
+
+// ----------------------------------------------------------------------
+
 // A grid whose rows run from north to south is flipped before contouring. The mask of the
 // cells overlapping the clipping box must follow the flip, or the cells on the opposite
 // side of the grid are contoured instead of the ones in the box.
@@ -921,14 +998,12 @@ void flipped_grid_tile()
   const std::size_t nx = 3;
   const std::size_t ny = 5;
 
-  Fmi::CoordinateMatrix coords(nx, ny);
+  Fmi::CoordinateMatrix coords(
+      nx, ny, 500000.0, 7000000.0 + 1000.0 * (ny - 1), 500000.0 + 1000.0 * (nx - 1), 7000000.0);
   NFmiDataMatrix<float> values(nx, ny, 0.0F);
   for (std::size_t j = 0; j < ny; j++)
     for (std::size_t i = 0; i < nx; i++)
-    {
-      coords.set(i, j, 500000.0 + 1000.0 * i, 7000000.0 + 1000.0 * (ny - 1 - j));
       values[i][j] = i + j;
-    }
 
   Fmi::SpatialReference crs("EPSG:3067");
 
@@ -1970,15 +2045,16 @@ void pacific_seam()
 
   std::string msg;
 
-  // The grids differ in height, since the engine identifies its cached analysis of a grid
-  // built by hand by the size of the grid only
-  const std::vector<std::pair<double, std::size_t>> cases = {{-1e-9, 27}, {0.0, 29}, {1e-9, 31}};
+  // The grids are built by hand and they have the same size, which must not mix up their
+  // analyses in the engine
+  const std::vector<double> seams = {-1e-9, 0.0, 1e-9};
+  std::size_t data_hash = 567890;
 
-  for (const auto &test : cases)
+  for (const auto seam : seams)
   {
     // A grid of 5 degrees from 0 to 355 between 65S and 65N, and the repeated first column
     const std::size_t nx = 72;
-    const std::size_t ny = test.second;
+    const std::size_t ny = 29;
     Fmi::CoordinateMatrix coords(nx + 1, ny);
     NFmiDataMatrix<float> values(nx, ny, 10.0F);
     for (std::size_t j = 0; j < ny; j++)
@@ -1988,7 +2064,7 @@ void pacific_seam()
         double y = -65.0 + 130.0 * j / (ny - 1);
         transformation.transform(x, y);
         if (i == nx)
-          x = test.first;
+          x = seam;
         coords.set(i, j, x, y);
       }
 
@@ -2000,7 +2076,7 @@ void pacific_seam()
     Engine::Contour::Options opt(temperature, t, limits);
     opt.bbox = Fmi::BBox(0, 360 * degree, y1, y4);
     contour->clearCache();
-    auto geom = contour->contour(567890 + ny, crs, values, coords, opt).at(0);
+    auto geom = contour->contour(++data_hash, crs, values, coords, opt).at(0);
 
     // The data must cover both ends of the map
     for (const double lon : {0.0, 350.0})
@@ -2014,7 +2090,7 @@ void pacific_seam()
         part = geometry_area(clipped) / ((x2 - x1) * (y3 - y2));
       }
       if (std::abs(part - 1) > 1e-6)
-        msg += "\n\tWith the repeated column at x=" + std::to_string(test.first * 1e9) +
+        msg += "\n\tWith the repeated column at x=" + std::to_string(seam * 1e9) +
                " nm the data covers " + std::to_string(100 * part) + " % of the longitudes " +
                std::to_string(lon) + "..." + std::to_string(lon + 10);
     }
@@ -2281,6 +2357,7 @@ class tests : public tframe::tests
     TEST(empty_contour_with_minarea);
     TEST(flipped_grid_tile);
     TEST(closed_range_and_cache);
+    TEST(bad_hashes);
     TEST(smoothed_tile);
     TEST(smoothed_tile_window);
     contour->clearCache();

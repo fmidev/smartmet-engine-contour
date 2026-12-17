@@ -53,7 +53,8 @@ std::vector<OGRGeometryPtr> crossection(NFmiFastQueryInfo& q, [const Spine::Para
   internally.
 * **`dataHash`** identifies the data: the caller computes it (WMS starts from
   `Engine::Querydata::hash_value(q)` and adds the options of computed fields). It is part
-  of the cache key, so it **must** change whenever the values change.
+  of the cache key, so it **must** change whenever the values change. `Fmi::bad_hash`
+  tells that the data cannot be identified: its contours are then not cached.
 * With a clip box (a map tile in output coordinates), only the cells overlapping the box are
   contoured.
 * `crossection()` contours a vertical cross-section along the line, over the data's levels
@@ -109,6 +110,12 @@ The valid-cells cache matters for tiled requests: building a mask scans the whol
 without the cache every tile costs as much as the full map. A mask larger than 1/16 of the
 cache size is never cached.
 
+Nothing is cached by a bad hash value (`Fmi::bad_hash`), which cannot tell data or grids
+apart. A bad data hash leaves the contours uncached. A coordinate matrix has a bad hash value
+once its coordinates have been changed with `set()`, as when it is filled point by point: its
+analysis, its masks and its contours are then calculated anew for each request, the contours
+too since their key does not include the coordinates.
+
 ## 6. Configuration
 
 | Key | Default | Meaning |
@@ -127,6 +134,11 @@ reference. Adding a field to `Options` changes its layout, so every plugin that 
 
 * **The caller owns the data hash.** A hash that does not change when the data changes
   (for example one that omits the time or level) returns stale contours from the cache.
+  The data hash must identify the grid too, since the contour cache key does not include
+  the coordinates.
+* **Grids filled point by point are never cached** (§5): build the coordinates of a regular
+  grid with the rectilinear `CoordinateMatrix` constructor and `transform()` instead of
+  `set()`, or every request contours it from scratch.
 * **Infinite values** in the data produce NaN coordinates in trax; replace ±inf with
   missing values before contouring.
 * **Large masks are not cached** (§5): very large grids with a small cache pay the full

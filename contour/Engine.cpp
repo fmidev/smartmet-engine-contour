@@ -139,7 +139,7 @@ class Engine::Impl
   using AnalysisCache = Fmi::Cache::Cache<std::size_t, std::shared_future<CoordinateAnalysisPtr>>;
   mutable AnalysisCache itsAnalysisCache;
 
-  CoordinateAnalysisPtr get_analysis(std::size_t theDataHash,
+  CoordinateAnalysisPtr get_analysis(std::size_t theCoordinatesHash,
                                      const Fmi::CoordinateMatrix &theCoordinates,
                                      const Fmi::SpatialReference &theOutputCRS) const;
 
@@ -1131,13 +1131,17 @@ GeometryPtr Engine::Impl::internal_isoband(const Trax::Grid &data,
 // ----------------------------------------------------------------------
 
 std::shared_ptr<Fmi::CoordinateAnalysis> Engine::Impl::get_analysis(
-    std::size_t theDataHash,
+    std::size_t theCoordinatesHash,
     const Fmi::CoordinateMatrix &theCoordinates,
     const Fmi::SpatialReference &theOutputCRS) const
 {
-  // Combined hash value includes data details and output projection
-  std::size_t hash = theDataHash;
+  // Combined hash value includes the coordinates and the output projection
+  std::size_t hash = theCoordinatesHash;
   Fmi::hash_combine(hash, theOutputCRS.hashValue());
+
+  // A bad hash value cannot tell grids apart, hence the analysis is not cached
+  if (hash == Fmi::bad_hash)
+    return std::make_shared<Fmi::CoordinateAnalysis>(Fmi::analysis(theCoordinates));
 
   // See if the result has already been cached
   auto cached = itsAnalysisCache.find(hash);
@@ -1214,9 +1218,16 @@ Engine::Impl::ValidCellsPtr Engine::Impl::get_valid_cells(
       Fmi::hash_combine(hash, Fmi::hash_value(theClipBox.ymax()));
     }
 
-    auto cached = itsValidCellsCache.find(hash);
-    if (cached)
-      return *cached;
+    // A bad hash value cannot tell grids apart, hence the mask is not cached
+
+    const bool cacheable = (hash != Fmi::bad_hash);
+
+    if (cacheable)
+    {
+      auto cached = itsValidCellsCache.find(hash);
+      if (cached)
+        return *cached;
+    }
 
     auto valid_cells = theAnalysis.valid;
     valid_cells &= (theAnalysis.clockwise ^ theAnalysis.needs_flipping);
@@ -1232,7 +1243,8 @@ Engine::Impl::ValidCellsPtr Engine::Impl::get_valid_cells(
 
     auto ret = std::make_shared<const Fmi::BoolMatrix>(std::move(valid_cells));
 
-    itsValidCellsCache.insert(hash, ret);
+    if (cacheable)
+      itsValidCellsCache.insert(hash, ret);
 
     return ret;
   }
@@ -1658,6 +1670,13 @@ std::vector<OGRGeometryPtr> Engine::Impl::contour(std::size_t theDataHash,
       Fmi::hash_combine(contour_cache_keys[*closed_isoband],
                         Fmi::hash_value(std::string("closed")));
 
+    // A bad hash value of the data cannot tell data apart, and Fmi::hash_combine keeps the
+    // keys bad then. The keys do not include the coordinates, whose hash value tells whether
+    // the hash value of the data may identify the coordinates too: a bad one cannot.
+
+    if (theCoordinates.hashValue() == Fmi::bad_hash)
+      std::fill(contour_cache_keys.begin(), contour_cache_keys.end(), Fmi::bad_hash);
+
     // Initialize empty results
 
     auto nresults = std::max(theOptions.isovalues.size(), theOptions.limits.size());
@@ -1672,12 +1691,17 @@ std::vector<OGRGeometryPtr> Engine::Impl::contour(std::size_t theDataHash,
 
     for (auto i = 0UL; i < nresults; i++)
     {
-      auto hash = contour_cache_keys[i];
-      auto opt_geom = itsContourCache.find(hash);
-      if (opt_geom)
-        retval[i] = *opt_geom;
-      else
-        todo_contours.push_back(i);
+      const auto hash = contour_cache_keys[i];
+      if (hash != Fmi::bad_hash)
+      {
+        auto opt_geom = itsContourCache.find(hash);
+        if (opt_geom)
+        {
+          retval[i] = *opt_geom;
+          continue;
+        }
+      }
+      todo_contours.push_back(i);
     }
 
     // We're done if there is nothing on the TODO-list
@@ -1855,7 +1879,10 @@ std::vector<OGRGeometryPtr> Engine::Impl::contour(std::size_t theDataHash,
       }
 
       retval[todo_contours[i]] = tmp;
-      itsContourCache.insert(contour_cache_keys[todo_contours[i]], tmp);
+
+      const auto hash = contour_cache_keys[todo_contours[i]];
+      if (hash != Fmi::bad_hash)
+        itsContourCache.insert(hash, tmp);
     }
 
     return retval;

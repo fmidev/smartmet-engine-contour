@@ -125,6 +125,7 @@ rm -rf $RPM_BUILD_ROOT
 - Fixed world maps of global data whose edges cut the data, such as a map from 180W to 180E of data from 0 to 360, or a Mollweide map of data from 0 to 360 centered elsewhere than on the antimeridian: the grid cell cut by the edges was not drawn, leaving a strip without data at one or both edges of the map
 - Fixed polar maps of global latlon data: the grid cells next to the pole were not contoured, leaving a hole at the pole with notches along the axes of the map. Requires gis 26.12.17-2, which accepts the cells, and trax 26.12.17-1, which keeps the isobands meeting at the pole valid
 - Fixed the isoband of missing values where the data extends outside the projection next to the contoured cells, such as beyond the horizon of an orthographic map or at the antipode of the center of a polar Lambert azimuthal equal area map: the cells padding the data had no coordinates, and the isoband could cover the whole map
+- Nothing is cached any more by a bad hash value (Fmi::bad_hash) of the data or of the coordinates: all such data or grids shared the same cache entries. gis 26.12.17-2 gives a bad hash value to coordinate matrices changed with set(), such as grids filled point by point, whose hash value used to depend on the size of the grid only
 
 * Thu Dec 17 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.17-1.fmi
 - Fixed maps in polar coordinate systems such as EPSG:3413: a band of the map was moved elsewhere as if the globe were turned for a Pacific view

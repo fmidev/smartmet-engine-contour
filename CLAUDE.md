@@ -61,6 +61,10 @@ The engine's own 2D Savitzky-Golay implementation was moved into Trax for reuse.
   in bytes since the mask size follows the grid size (`cache.max_valid_cells_mbytes`, default 256;
   divided over 16 shards, so a mask larger than 1/16 of it is never cached).
 
+Nothing is cached by `Fmi::bad_hash`: a bad data hash leaves the contours uncached, and a
+coordinate matrix changed with `CoordinateMatrix::set()` (which makes its hash bad) is analyzed,
+masked and contoured anew for each request.
+
 Building the mask (`mark_overlapping_cells`) scans the whole grid, so for tiled WMS/WMTS requests
 the cache is what keeps the per-tile cost proportional to the tile instead of to the grid. Requests
 without a clip box pass `all_valid` and skip the scan entirely.
