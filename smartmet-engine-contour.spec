@@ -28,9 +28,9 @@ BuildRequires: geos313-devel
 BuildRequires: make
 BuildRequires: rpm-build
 BuildRequires: libconfig17-devel
-BuildRequires: smartmet-library-gis-devel >= 26.12.3-2
+BuildRequires: smartmet-library-gis-devel >= 26.12.17-2
 BuildRequires: smartmet-library-macgyver-devel >= 26.12.3
-BuildRequires: smartmet-library-trax-devel >= 26.12.3-3
+BuildRequires: smartmet-library-trax-devel >= 26.12.17-1
 BuildRequires: smartmet-library-spine-devel >= 26.12.3
 BuildRequires: smartmet-library-timeseries-devel >= 26.12.3
 BuildRequires: sparsehash-devel
@@ -40,8 +40,8 @@ Requires: %{smartmet_boost}-system
 Requires: %{smartmet_boost}-thread
 Requires: gdal312-libs
 Requires: geos313
-Requires: smartmet-library-gis >= 26.12.3-2
-Requires: smartmet-library-trax >= 26.12.3-3
+Requires: smartmet-library-gis >= 26.12.17-2
+Requires: smartmet-library-trax >= 26.12.17-1
 Requires: smartmet-library-macgyver >= 26.12.3
 Requires: smartmet-library-newbase >= 26.12.3
 Requires: smartmet-library-spine >= 26.12.3
@@ -69,8 +69,9 @@ Obsoletes: smartmet-brainstorm-contour-debuginfo < 16.11.1
 #TestRequires: smartmet-library-spine-devel >= 26.12.3
 #TestRequires: smartmet-library-macgyver >= 26.12.3
 #TestRequires: smartmet-library-timeseries-devel >= 26.12.3
-#TestRequires: smartmet-library-trax >= 26.12.3-3
-#TestRequires: smartmet-library-trax-devel >= 26.12.3-3
+#TestRequires: smartmet-library-gis >= 26.12.17-2
+#TestRequires: smartmet-library-trax >= 26.12.17-1
+#TestRequires: smartmet-library-trax-devel >= 26.12.17-1
 #TestRequires: smartmet-test-data >= 26.8.26
 #TestRequires: zlib-devel
 
@@ -83,7 +84,7 @@ Summary: SmartMet %{SPECNAME} development headers
 Group: SmartMet/Development
 Provides: %{SPECNAME}-devel
 Requires: %{SPECNAME} = %{version}-%{release}
-Requires: smartmet-library-trax-devel >= 26.12.3-3
+Requires: smartmet-library-trax-devel >= 26.12.17-1
 Requires: smartmet-library-gis-devel
 Requires: smartmet-library-newbase-devel
 Requires: smartmet-library-spine-devel
@@ -122,6 +123,8 @@ rm -rf $RPM_BUILD_ROOT
 %changelog
 * Thu Dec 17 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.17-2.fmi
 - Fixed world maps of global data whose edges cut the data, such as a map from 180W to 180E of data from 0 to 360, or a Mollweide map of data from 0 to 360 centered elsewhere than on the antimeridian: the grid cell cut by the edges was not drawn, leaving a strip without data at one or both edges of the map
+- Fixed polar maps of global latlon data: the grid cells next to the pole were not contoured, leaving a hole at the pole with notches along the axes of the map. Requires gis 26.12.17-2, which accepts the cells, and trax 26.12.17-1, which keeps the isobands meeting at the pole valid
+- Fixed the isoband of missing values where the data extends outside the projection next to the contoured cells, such as beyond the horizon of an orthographic map or at the antipode of the center of a polar Lambert azimuthal equal area map: the cells padding the data had no coordinates, and the isoband could cover the whole map
 
 * Thu Dec 17 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.17-1.fmi
 - Fixed maps in polar coordinate systems such as EPSG:3413: a band of the map was moved elsewhere as if the globe were turned for a Pacific view
