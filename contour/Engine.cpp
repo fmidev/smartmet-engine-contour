@@ -709,11 +709,22 @@ std::unique_ptr<Fmi::CoordinateMatrix> shift_globe(const Fmi::CoordinateMatrix &
 {
   std::unique_ptr<Fmi::CoordinateMatrix> ret(new Fmi::CoordinateMatrix(coords));
 
+  // A column at the cut is at the same edge of the map as the column next to it, whichever
+  // way its coordinate happens to be rounded: the first column of a grid which begins from
+  // the cut is at the western edge of the map, and the last column of a grid which ends at
+  // the cut at the eastern edge. A global grid from 0 to 360 has both in a map from 0 to 360.
+
+  const auto nx = coords.width();
+  const auto at_cut = 1e-9 * std::abs(globe_shift.west_shift - globe_shift.east_shift);
+
   for (auto j = 0UL; j < coords.height(); j++)
-    for (auto i = 0UL; i < coords.width(); i++)
+    for (auto i = 0UL; i < nx; i++)
     {
       const auto x = coords.x(i, j);
-      const auto shift = (x < globe_shift.cut ? globe_shift.west_shift : globe_shift.east_shift);
+      auto side = x;
+      if (nx > 1 && std::abs(x - globe_shift.cut) < at_cut)
+        side = (i > 0 ? coords.x(i - 1, j) : coords.x(i + 1, j));
+      const auto shift = (side < globe_shift.cut ? globe_shift.west_shift : globe_shift.east_shift);
       if (shift != 0)
         ret->set(i, j, x + shift, coords.y(i, j));
     }

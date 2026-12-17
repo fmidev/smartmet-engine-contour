@@ -1863,6 +1863,85 @@ void antimeridian_grid()
   TEST_PASSED();
 }
 
+// A global grid from 0 to 360 has a column at both edges of a map from 0 to 360: its first
+// column, and the column which repeats the first one after the last column of the data. The
+// coordinate of the latter is zero too after the projection, give or take the rounding, and
+// the map must not depend on the rounding.
+
+void pacific_seam()
+{
+  using namespace SmartMet;
+
+  Fmi::DateTime t = Fmi::DateTime::from_string("2008-08-06 12:00");
+  Spine::Parameter temperature = TimeSeries::ParameterFactory::instance().parse("Temperature");
+  std::vector<Engine::Contour::Range> limits{Engine::Contour::Range(0.0, 20.0)};
+
+  Fmi::SpatialReference crs("EPSG:3857");
+  Fmi::CoordinateTransformation transformation("WGS84", crs);
+
+  // The length of a degree of longitude
+  double degree = 1;
+  double zero = 0;
+  transformation.transform(degree, zero);
+
+  std::string msg;
+
+  // The grids differ in height, since the engine identifies its cached analysis of a grid
+  // built by hand by the size of the grid only
+  const std::vector<std::pair<double, std::size_t>> cases = {{-1e-9, 27}, {0.0, 29}, {1e-9, 31}};
+
+  for (const auto &test : cases)
+  {
+    // A grid of 5 degrees from 0 to 355 between 65S and 65N, and the repeated first column
+    const std::size_t nx = 72;
+    const std::size_t ny = test.second;
+    Fmi::CoordinateMatrix coords(nx + 1, ny);
+    NFmiDataMatrix<float> values(nx, ny, 10.0F);
+    for (std::size_t j = 0; j < ny; j++)
+      for (std::size_t i = 0; i <= nx; i++)
+      {
+        double x = (i <= nx / 2 ? 5.0 * i : 5.0 * i - 360.0);
+        double y = -65.0 + 130.0 * j / (ny - 1);
+        transformation.transform(x, y);
+        if (i == nx)
+          x = test.first;
+        coords.set(i, j, x, y);
+      }
+
+    const auto y1 = coords.y(0, 0);
+    const auto y2 = coords.y(0, ny / 2 - 2);
+    const auto y3 = coords.y(0, ny / 2 + 2);
+    const auto y4 = coords.y(0, ny - 1);
+
+    Engine::Contour::Options opt(temperature, t, limits);
+    opt.bbox = Fmi::BBox(0, 360 * degree, y1, y4);
+    contour->clearCache();
+    auto geom = contour->contour(567890 + ny, crs, values, coords, opt).at(0);
+
+    // The data must cover both ends of the map
+    for (const double lon : {0.0, 350.0})
+    {
+      double part = 0;
+      if (geom && !geom->IsEmpty())
+      {
+        const auto x1 = lon * degree;
+        const auto x2 = (lon + 10) * degree;
+        OGRGeometryPtr clipped(Fmi::OGR::polyclip(*geom, Fmi::Box(x1, y2, x2, y3, 100, 100)));
+        part = geometry_area(clipped) / ((x2 - x1) * (y3 - y2));
+      }
+      if (std::abs(part - 1) > 1e-6)
+        msg += "\n\tWith the repeated column at x=" + std::to_string(test.first * 1e9) +
+               " nm the data covers " + std::to_string(100 * part) + " % of the longitudes " +
+               std::to_string(lon) + "..." + std::to_string(lon + 10);
+    }
+  }
+
+  if (!msg.empty())
+    TEST_FAILED("A map from 0 to 360 of a global grid from 0 to 360 should be full:" + msg);
+
+  TEST_PASSED();
+}
+
 // Test driver
 class tests : public tframe::tests
 {
@@ -1890,6 +1969,7 @@ class tests : public tframe::tests
     contour->clearCache();
     TEST(globe_views);
     TEST(antimeridian_grid);
+    TEST(pacific_seam);
     contour->clearCache();
     TEST(tiles);
     TEST(empty_contour_with_minarea);
