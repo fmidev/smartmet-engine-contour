@@ -3,7 +3,7 @@
 %define SPECNAME smartmet-engine-%{DIRNAME}
 Summary: SmartMet contour engine
 Name: %{SPECNAME}
-Version: 26.12.11
+Version: 26.12.17
 Release: 1%{?dist}.fmi
 License: MIT
 Group: SmartMet/Engines
@@ -120,6 +120,13 @@ rm -rf $RPM_BUILD_ROOT
 %{_includedir}/smartmet/engines/%{DIRNAME}
 
 %changelog
+* Thu Dec 17 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.17-1.fmi
+- Fixed maps in polar coordinate systems such as EPSG:3413: a band of the map was moved elsewhere as if the globe were turned for a Pacific view
+- Fixed WebMercator and latlon maps which reach beyond the antimeridian: a map which also crosses the prime meridian lost the data on one side of it, a map west of the antimeridian had a gap at it, and a map more than half a globe away was empty
+- The contour cache key includes the box of the map, which decides how global data is turned around the globe
+- Fixed world maps of a grid which crosses the antimeridian without going around the globe: the isobands were drawn through the whole map from one edge of the grid to the other
+- Fixed the last grid cell of global data from 0 to 360 to be drawn in a map from 0 to 360 whichever way its coordinates are rounded
+
 * Fri Dec 11 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.11-1.fmi
 - Removed redundant destructor declarations
 
