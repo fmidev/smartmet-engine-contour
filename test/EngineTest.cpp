@@ -1549,6 +1549,141 @@ void worldwrap()
   TEST_PASSED();
 }
 
+// ----------------------------------------------------------------------
+
+// When the requested box continues beyond the bounds of a global coordinate system, the
+// coordinates of half of the globe are shifted by the width of the system to get for example
+// a Pacific view in WebMercator. The area of use of a polar system covers all the longitudes
+// too, but there the shift does not turn the globe: it moves half of the system elsewhere on
+// the map. With the bounds spanned by two corners of the area of use of EPSG:3413 a band of
+// 1175 km west of the pole was moved 2350 km to the west, and with the bounds of the whole
+// area everything east of the pole would be moved.
+
+void polar_bbox()
+{
+  using namespace SmartMet;
+
+  auto q = qengine->get("gfs");
+  q->firstTime();
+  Fmi::DateTime t = q->validTime();
+  Spine::Parameter temperature = TimeSeries::ParameterFactory::instance().parse("Temperature");
+  q->param(temperature.number());
+
+  std::size_t qhash = Engine::Querydata::hash_value(q);
+
+  Fmi::SpatialReference crs("EPSG:3413");
+  CoordinatesPtr coords = qengine->getWorldCoordinates(q, crs);
+
+  // An isoband for all the values
+  std::vector<Engine::Contour::Range> limits{Engine::Contour::Range(-200.0, 200.0)};
+  Engine::Contour::Options opt(temperature, t, limits);
+
+  // A map wider than the area of use of the system, which is the cap north of 60N: a disc
+  // of the radius of 3323 km around the pole
+  const double r = 4500000;
+  opt.bbox = Fmi::BBox(-r, r, -r, r);
+
+  auto valueshash = qhash;
+  Fmi::hash_combine(valueshash, opt.data_hash_value());
+  if (opt.level)
+    q->selectLevel(*opt.level);
+
+  auto matrix = qengine->getValues(q, valueshash, opt.time);
+
+  contour->clearCache();
+  auto geom = contour->contour(qhash, crs, *matrix, *coords, opt).at(0);
+
+  if (!geom || geom->IsEmpty())
+    TEST_FAILED("Failed to contour GFS data in EPSG:3413");
+
+  // The data covers the globe: the isoband must cover any box of the map exactly once
+
+  auto covered = [&geom](double x1, double y1, double x2, double y2) -> double
+  {
+    OGRGeometryPtr clipped(Fmi::OGR::polyclip(*geom, Fmi::Box(x1, y1, x2, y2, 100, 100)));
+    return geometry_area(clipped) / ((x2 - x1) * (y2 - y1));
+  };
+
+  // West of the pole, in the band which was moved with the bounds spanned by two corners
+  auto part = covered(-900000, -300000, -300000, 300000);
+  if (std::abs(part - 1) > 1e-6)
+    TEST_FAILED("The isoband should cover the box x=-900...-300 km west of the pole, covers " +
+                std::to_string(100 * part) + " %");
+
+  // Where the band was moved to
+  part = covered(-3200000, -300000, -2600000, 300000);
+  if (std::abs(part - 1) > 1e-6)
+    TEST_FAILED("The isoband should cover the box x=-3200...-2600 km once, covers " +
+                std::to_string(100 * part) + " %");
+
+  // East of the pole, which would be moved with the bounds of the whole area of use
+  part = covered(300000, -300000, 900000, 300000);
+  if (std::abs(part - 1) > 1e-6)
+    TEST_FAILED("The isoband should cover the box x=300...900 km east of the pole, covers " +
+                std::to_string(100 * part) + " %");
+
+  TEST_PASSED();
+}
+
+// ----------------------------------------------------------------------
+
+// The shift itself: a map of WebMercator across the antimeridian gets the data of the
+// western hemisphere east of the eastern one
+
+void pacific_bbox()
+{
+  using namespace SmartMet;
+
+  auto q = qengine->get("gfs");
+  q->firstTime();
+  Fmi::DateTime t = q->validTime();
+  Spine::Parameter temperature = TimeSeries::ParameterFactory::instance().parse("Temperature");
+  q->param(temperature.number());
+
+  std::size_t qhash = Engine::Querydata::hash_value(q);
+
+  Fmi::SpatialReference crs("EPSG:3857");
+  CoordinatesPtr coords = qengine->getWorldCoordinates(q, crs);
+
+  // An isoband for all the values
+  std::vector<Engine::Contour::Range> limits{Engine::Contour::Range(-200.0, 200.0)};
+  Engine::Contour::Options opt(temperature, t, limits);
+
+  // The antimeridian is at x = 20037508 m
+  opt.bbox = Fmi::BBox(10000000, 30000000, -5000000, 5000000);
+
+  auto valueshash = qhash;
+  Fmi::hash_combine(valueshash, opt.data_hash_value());
+  if (opt.level)
+    q->selectLevel(*opt.level);
+
+  auto matrix = qengine->getValues(q, valueshash, opt.time);
+
+  contour->clearCache();
+  auto geom = contour->contour(qhash, crs, *matrix, *coords, opt).at(0);
+
+  if (!geom || geom->IsEmpty())
+    TEST_FAILED("Failed to contour GFS data in EPSG:3857");
+
+  auto covered = [&geom](double x1, double y1, double x2, double y2) -> double
+  {
+    OGRGeometryPtr clipped(Fmi::OGR::polyclip(*geom, Fmi::Box(x1, y1, x2, y2, 100, 100)));
+    return geometry_area(clipped) / ((x2 - x1) * (y2 - y1));
+  };
+
+  auto part = covered(12000000, -1000000, 13000000, 1000000);
+  if (std::abs(part - 1) > 1e-6)
+    TEST_FAILED("The isoband should cover the box x=12000...13000 km west of the antimeridian, "
+                "covers " + std::to_string(100 * part) + " %");
+
+  part = covered(25000000, -1000000, 26000000, 1000000);
+  if (std::abs(part - 1) > 1e-6)
+    TEST_FAILED("The isoband should cover the box x=25000...26000 km east of the antimeridian, "
+                "covers " + std::to_string(100 * part) + " %");
+
+  TEST_PASSED();
+}
+
 // Test driver
 class tests : public tframe::tests
 {
@@ -1569,6 +1704,10 @@ class tests : public tframe::tests
     TEST(crossection_pressure_levels);
     contour->clearCache();
     TEST(worldwrap);
+    contour->clearCache();
+    TEST(polar_bbox);
+    contour->clearCache();
+    TEST(pacific_bbox);
     contour->clearCache();
     TEST(tiles);
     TEST(empty_contour_with_minarea);

@@ -17,6 +17,7 @@
 #include <gis/Box.h>
 #include <gis/CoordinateMatrix.h>
 #include <gis/CoordinateMatrixAnalysis.h>
+#include <gis/CoordinateTransformation.h>
 #include <gis/EPSGInfo.h>
 #include <gis/OGR.h>
 #include <macgyver/Cache.h>
@@ -41,6 +42,7 @@
 #include <trax/SmoothOptions.h>
 #include <trax/Smoother.h>
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cpl_error.h>
@@ -522,6 +524,74 @@ Fmi::BBox get_bbox(const Fmi::CoordinateMatrix &theCoordinates)
 
 // ----------------------------------------------------------------------
 /*!
+ * \brief Is a trip around the globe a shift of the x-coordinate by the width of the CRS?
+ *
+ * It is in geographic coordinates and in the cylindrical projections such as WebMercator:
+ * the x-coordinate depends on the longitude only and the y-coordinate on the latitude only.
+ * The area of use of a polar system such as EPSG:3413 covers all the longitudes too, but
+ * there shifting the x-coordinate does not turn the globe, it moves a band of the map on top
+ * of another part of the map.
+ */
+// ----------------------------------------------------------------------
+
+bool is_cylindrical(const Fmi::SpatialReference &theCRS, const Fmi::EPSGInfo::EPSG &theInfo)
+{
+  try
+  {
+    const auto &bbox = theInfo.bbox;
+    const auto &bounds = theInfo.bounds;
+
+    const double width = bounds.east - bounds.west;
+    if (!(width > 0))
+      return false;
+
+    // Three meridians and three parallels of the area of use. The edge parallels are not used
+    // since a pole may be a singular point.
+
+    const double height = bbox.north - bbox.south;
+    const std::array<double, 3> lon{bbox.west, (bbox.west + bbox.east) / 2, bbox.east};
+    const std::array<double, 3> lat{
+        bbox.south + height / 4, bbox.south + height / 2, bbox.north - height / 4};
+
+    std::vector<double> x;
+    std::vector<double> y;
+    for (auto j = 0UL; j < lat.size(); j++)
+      for (auto i = 0UL; i < lon.size(); i++)
+      {
+        x.push_back(lon[i]);
+        y.push_back(lat[j]);
+      }
+
+    Fmi::CoordinateTransformation transformation("WGS84", theCRS);
+    transformation.transform(x, y);
+
+    // The meridians must be vertical lines where the bounds say they are, and the parallels
+    // must be horizontal lines. The conditions are written so that NaN fails them.
+
+    const double tolerance = 1e-6 * width;
+    const std::array<double, 3> meridian_x{
+        bounds.west, (bounds.west + bounds.east) / 2, bounds.east};
+
+    for (auto j = 0UL; j < lat.size(); j++)
+      for (auto i = 0UL; i < lon.size(); i++)
+      {
+        const auto pos = j * lon.size() + i;
+        if (!(std::abs(x[pos] - meridian_x[i]) <= tolerance))
+          return false;
+        if (!(std::abs(y[pos] - y[j * lon.size()]) <= tolerance))
+          return false;
+      }
+
+    return true;
+  }
+  catch (...)
+  {
+    throw Fmi::Exception::Trace(BCP, "Operation failed!");
+  }
+}
+
+// ----------------------------------------------------------------------
+/*!
  * \brief Determine if the coordinates should be shifted to get a Pacific view
  */
 // ----------------------------------------------------------------------
@@ -533,8 +603,9 @@ std::optional<GlobeShift> get_globe_shift(const Fmi::CoordinateMatrix &theCoordi
   // If there is a user requested BBOX, we need to check whether it is within the BBOX of the CRS.
   // If not, we will shift the coordinates by the width of the CRS BBOX to get for example a
   // Pacific view of the data. However, this only really works for global CRSs. Hence we also need
-  // to verify the CRS WGS84 BBOX is global (-180...180, latitude does not matter). We could also
-  // limit the shift to WebMercator (3857), but this solution is more general.
+  // to verify the CRS WGS84 BBOX is global (-180...180, latitude does not matter), and that a
+  // shift of the x-coordinate is a trip around the globe. We could also limit the shift to
+  // WebMercator (3857), but this solution is more general.
 
   if (!theBBox)
     return {};
@@ -565,6 +636,11 @@ std::optional<GlobeShift> get_globe_shift(const Fmi::CoordinateMatrix &theCoordi
   const auto bounds_center = (bounds.west + bounds.east) / 2;
 
   if (theBBox->west >= bounds.west - tolerance && theBBox->east <= bounds.east + tolerance)
+    return {};
+
+  // The area of use of a polar system also covers all the longitudes
+
+  if (!is_cylindrical(theOutputCRS, *info))
     return {};
 
   // If the requested bbox fully contains the data, there is no need to shift anything.
