@@ -1368,6 +1368,52 @@ bool goes_around_globe(const Fmi::CoordinateMatrix &theCoordinates)
 
 // ----------------------------------------------------------------------
 /*!
+ * \brief Do the edges of a grid around the globe meet across the map?
+ *
+ * The first and the last column of a grid around the globe are the same meridian. In a world
+ * map which begins where the grid begins, such as WebMercator from 180W to 180E for a grid
+ * from 180W to 180E, the columns are at the western and the eastern edge of the map one width
+ * of the globe apart. The width is known for the global systems of the EPSG registry.
+ */
+// ----------------------------------------------------------------------
+
+bool meets_across_map(const Fmi::CoordinateMatrix& theCoordinates,
+                      const Fmi::SpatialReference& theCRS)
+{
+  const auto nx = theCoordinates.width();
+
+  if (nx < 3 || theCoordinates.height() == 0)
+    return false;
+
+  // The middle row, as in goes_around_globe
+  const auto j = theCoordinates.height() / 2;
+
+  const auto distance = [&theCoordinates, j](std::size_t i1, std::size_t i2)
+  {
+    return std::hypot(theCoordinates.x(i1, j) - theCoordinates.x(i2, j),
+                      theCoordinates.y(i1, j) - theCoordinates.y(i2, j));
+  };
+
+  // The conditions are written so that NaN fails them
+  const auto tolerance = 0.01 * std::min(distance(0, 1), distance(nx - 2, nx - 1));
+  const auto dx = std::abs(theCoordinates.x(nx - 1, j) - theCoordinates.x(0, j));
+  const auto dy = std::abs(theCoordinates.y(nx - 1, j) - theCoordinates.y(0, j));
+  if (!(dy <= tolerance))
+    return false;
+
+  const auto epsg = theCRS.getEPSG();
+  if (!epsg)
+    return false;
+
+  const auto info = Fmi::EPSGInfo::getInfo(*epsg);
+  if (!info || info->bbox.west != -180 || info->bbox.east != 180)
+    return false;
+
+  return std::abs(dx - (info->bounds.east - info->bounds.west)) <= tolerance;
+}
+
+// ----------------------------------------------------------------------
+/*!
  * \brief Build the helper data structure for contouring
  *
  * The processed copy of the data is used if there is one.
@@ -1403,16 +1449,23 @@ std::shared_ptr<BaseGrid> make_contouring_grid(const NFmiDataMatrix<float> &theM
  * \brief A rectangle of the data to be smoothed
  *
  * The values are read from the matrix like PaddedGrid does inside the data. Smoothing does
- * not use the coordinates or the cell validity.
+ * not use the coordinates or the cell validity. The rectangle of a grid around the globe may
+ * continue past the edges of the grid around the globe: the columns are then read modulo the
+ * number of distinct columns.
  */
 // ----------------------------------------------------------------------
 
 class WindowGrid : public Trax::Grid
 {
  public:
-  WindowGrid(const NFmiDataMatrix<float>& theMatrix, long theI0, long theJ0, long theW, long theH)
+  WindowGrid(const NFmiDataMatrix<float>& theMatrix,
+             long theI0,
+             long theJ0,
+             long theW,
+             long theH,
+             long thePeriod)
       : itsMatrix(theMatrix),
-        itsNX(static_cast<long>(theMatrix.NX())),
+        itsNX(thePeriod > 0 ? thePeriod : static_cast<long>(theMatrix.NX())),
         itsI0(theI0),
         itsJ0(theJ0),
         itsWidth(theW),
@@ -1432,7 +1485,7 @@ class WindowGrid : public Trax::Grid
   {
     if (i < 0 || j < 0 || i >= itsWidth || j >= itsHeight)
       return std::numeric_limits<float>::quiet_NaN();
-    return itsMatrix[(itsI0 + i) % itsNX][itsJ0 + j];
+    return itsMatrix[(((itsI0 + i) % itsNX) + itsNX) % itsNX][itsJ0 + j];
   }
   void set(long /* i */, long /* j */, float /* z */) override
   {
@@ -1770,8 +1823,8 @@ std::vector<OGRGeometryPtr> Engine::Impl::contour(std::size_t theDataHash,
 
     // The two sides of a jump in the coordinates are joined at the edges of the grid only if
     // the grid goes around the globe. Otherwise the cell of the jump is just not contoured.
-    const auto shift =
-        (analysis->shift != 0 && goes_around_globe(*coordinates) ? analysis->shift : 0UL);
+    const bool around_globe = goes_around_globe(*coordinates);
+    const auto shift = (analysis->shift != 0 && around_globe ? analysis->shift : 0UL);
 
     // Helper data structure for contouring
     auto data = make_contouring_grid(theMatrix, alt_values.get(), *coordinates, valid_cells, shift);
@@ -1793,7 +1846,10 @@ std::vector<OGRGeometryPtr> Engine::Impl::contour(std::size_t theDataHash,
     // values of the cells to be contoured, hence the cells to be contoured and the
     // data within the reach of the smoother around them are smoothed instead, and
     // the padded grid then takes its values from the result. Inside the cells the
-    // result is the same as when smoothing the whole grid.
+    // result is the same as when smoothing the whole grid. The data around the cells of a grid
+    // around the globe continues past its edges, whose columns are next to each other: the
+    // last column of the coordinates is the first meridian again, at the same place in the map
+    // or at the other edge of a world map.
     //
     // The edges of the map cut the cell at the jump of a shifted grid in two. The grid is
     // smoothed as a whole, and the parts of the cell are then added to the edges of the map.
@@ -1810,15 +1866,23 @@ std::vector<OGRGeometryPtr> Engine::Impl::contour(std::size_t theDataHash,
     else if (is_smoothed(theOptions))
     {
       const long reach = smoothing_reach(theOptions);
+      const bool periodic = around_globe || meets_across_map(*coordinates, theOutputCRS);
+      const long period = (periodic ? static_cast<long>(coordinates->width()) - 1 : 0L);
       const auto box = data->bbox();
-      const long i1 = std::max(0L, box[0] - reach);
+      long i1 = box[0] - reach;
+      long i2 = box[2] + reach;
+      if (period == 0)
+      {
+        i1 = std::max(0L, i1);
+        i2 = std::min(static_cast<long>(data->width()) - 1, i2);
+      }
       const long j1 = std::max(0L, box[1] - reach);
-      const long i2 = std::min(static_cast<long>(data->width()) - 1, box[2] + reach);
       const long j2 = std::min(static_cast<long>(data->height()) - 1, box[3] + reach);
       if (i1 <= i2 && j1 <= j2)
       {
         const auto& matrix = (alt_values ? *alt_values : theMatrix);
-        auto window = std::make_shared<WindowGrid>(matrix, i1, j1, i2 - i1 + 1, j2 - j1 + 1);
+        auto window =
+            std::make_shared<WindowGrid>(matrix, i1, j1, i2 - i1 + 1, j2 - j1 + 1, period);
         std::static_pointer_cast<PaddedGrid>(data)->values(smooth_grid(window, theOptions), i1, j1);
       }
     }

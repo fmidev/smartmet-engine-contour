@@ -2126,6 +2126,100 @@ Fmi::CoordinateMatrix grid_around_globe(const Fmi::CoordinateTransformation& the
   return coords;
 }
 
+// The columns at the edges of a grid around the globe are next to each other, and smoothing
+// must not see an edge there, nor at the edges of a world map cutting the grid. Turning a field
+// around the pole or along the equator of Mercator does not change its area, and a band of high
+// values must have the same smoothed isoband wherever it is.
+
+void periodic_smoothing()
+{
+  using namespace SmartMet;
+
+  Fmi::DateTime t = Fmi::DateTime::from_string("2008-08-06 12:00");
+  Spine::Parameter temperature = TimeSeries::ParameterFactory::instance().parse("Temperature");
+  std::vector<Engine::Contour::Range> limits{Engine::Contour::Range(10.0, 30.0)};
+  std::size_t hash = 9876543;
+
+  // The isoband of a band of high values 25 degrees wide on a grid of one degree from 50N to
+  // 80N. A polar map has no jump in the coordinates to turn the grid at, and the edges of the
+  // grid meet along a meridian inside the map. A world map is cut at the antimeridian.
+
+  auto isoband_area = [&](const char* theCRS,
+                          double theFirstMeridian,
+                          double theBand,
+                          Engine::Contour::Options theOptions)
+  {
+    Fmi::SpatialReference crs(theCRS);
+    Fmi::CoordinateTransformation transformation("WGS84", crs);
+    Fmi::CoordinateMatrix coords(361, 31, theFirstMeridian, 50, theFirstMeridian + 360, 80);
+    coords.transform(transformation);
+
+    NFmiDataMatrix<float> values(360, 31, 0.0F);
+    for (std::size_t i = 0; i < 360; i++)
+      if (std::fmod(theFirstMeridian + static_cast<double>(i) - theBand + 720, 360) < 25)
+        for (std::size_t j = 0; j < 31; j++)
+          values[i][j] = 20;
+
+    if (!crs.isGeographic() && std::string(theCRS) == "EPSG:3857")
+    {
+      double x1 = -180;
+      double y1 = 50;
+      double x2 = 180;
+      double y2 = 80;
+      transformation.transform(x1, y1);
+      transformation.transform(x2, y2);
+      theOptions.bbox = Fmi::BBox(-x2, x2, y1, y2);
+    }
+
+    contour->clearCache();
+    return geometry_area(contour->contour(++hash, crs, values, coords, theOptions).at(0));
+  };
+
+  Engine::Contour::Options box(temperature, t, limits);
+  box.smoother = Trax::SmoothOptions();
+  box.smoother->method = Trax::SmoothMethod::Box;
+  box.smoother->radius = 2;
+
+  Engine::Contour::Options savitzky_golay(temperature, t, limits);
+  savitzky_golay.filter_size = 2;
+  savitzky_golay.filter_degree = 1;
+
+  const std::vector<std::pair<const char*, Engine::Contour::Options>> smoothers = {
+      {"box", box}, {"Savitzky-Golay", savitzky_golay}};
+
+  std::string msg;
+  for (const char* map : {"EPSG:3413", "EPSG:3857"})
+    for (const double first : {-180.0, 0.0})
+      for (const auto& smoother : smoothers)
+      {
+        // The band from 90E is far from the edges of the grids and of the maps, the others
+        // begin at the edges
+        const auto expected = isoband_area(map, first, 90, smoother.second);
+        if (expected <= 0)
+        {
+          msg += fmt::format("\n\t{}: the {} smoothed isoband is empty", map, smoother.first);
+          continue;
+        }
+        for (const double band : {0.0, 180.0})
+        {
+          const auto obtained = isoband_area(map, first, band, smoother.second);
+          if (std::abs(obtained / expected - 1) > 1e-5)
+            msg += fmt::format(
+                "\n\t{}, the grid from {}: the {} smoothed band from {} is {:.4f} % of the band "
+                "from 90E",
+                map,
+                first,
+                smoother.first,
+                band,
+                100 * obtained / expected);
+        }
+      }
+
+  if (!msg.empty())
+    TEST_FAILED("Smoothing must go around the globe:" + msg);
+  TEST_PASSED();
+}
+
 // The coordinates of a grid around the globe jump from one edge of the map to the other inside
 // the grid, unless the map happens to begin where the grid begins. The edges of the map cut the
 // cell at the jump in two: one part of it is at the eastern edge of the map and the other part
@@ -2358,6 +2452,7 @@ class tests : public tframe::tests
     TEST(antimeridian_grid);
     TEST(pacific_seam);
     TEST(cut_cell);
+    TEST(periodic_smoothing);
     contour->clearCache();
     TEST(tiles);
     TEST(empty_contour_with_minarea);
