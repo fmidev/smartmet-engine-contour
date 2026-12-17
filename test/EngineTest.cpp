@@ -1630,6 +1630,89 @@ void polar_bbox()
 
 // ----------------------------------------------------------------------
 
+// The row of global latlon data at a pole is a point in a polar map, and the cells next to
+// it are triangles. They were not contoured, which left a hole of the size of a grid cell
+// at the pole. The values of the row may differ, as those of the components of the wind
+// do, and then the isobands meet at the pole.
+
+void pole()
+{
+  using namespace SmartMet;
+
+  auto q = qengine->get("gfs");
+  q->firstTime();
+  Fmi::DateTime t = q->validTime();
+  Spine::Parameter temperature = TimeSeries::ParameterFactory::instance().parse("Temperature");
+  q->param(temperature.number());
+
+  // Values which depend on the longitude at the pole on the grid of the data
+  auto lonlat = qengine->getWorldCoordinates(q, Fmi::SpatialReference("WGS84"));
+  const auto nx = lonlat->width();
+  const auto ny = lonlat->height();
+  NFmiDataMatrix<float> values(nx, ny, 0.0F);
+  for (std::size_t j = 0; j < ny; j++)
+    for (std::size_t i = 0; i < nx; i++)
+      values[i][j] = static_cast<float>(10 * std::sin(lonlat->x(i, j) * M_PI / 180) +
+                                        0.1 * (90 - lonlat->y(i, j)));
+
+  std::size_t hash = Engine::Querydata::hash_value(q);
+  Fmi::hash_combine(hash, Fmi::hash_value(std::string("pole")));
+
+  // Isobands of 2 units for all the values, and the isoband of missing values, which pads
+  // the grid beyond the pole too
+  std::vector<Engine::Contour::Range> limits;
+  for (double lo = -12; lo < 30; lo += 2)
+    limits.emplace_back(lo, lo + 2);
+  limits.emplace_back(std::nullopt, std::nullopt);
+  Engine::Contour::Options opt(temperature, t, limits);
+
+  for (const auto* name : {"EPSG:3413", "EPSG:3575"})
+  {
+    Fmi::SpatialReference crs(name);
+    CoordinatesPtr coords = qengine->getWorldCoordinates(q, crs);
+
+    const double r = 500000;
+    opt.bbox = Fmi::BBox(-r, r, -r, r);
+
+    contour->clearCache();
+    auto geoms = contour->contour(hash, crs, values, *coords, opt);
+
+    // The isobands must cover the box around the pole exactly once
+    const double d = 100000;
+    double area = 0;
+    for (std::size_t k = 0; k < geoms.size(); k++)
+    {
+      const auto& geom = geoms[k];
+      if (!geom || geom->IsEmpty())
+        continue;
+      OGRGeometryPtr clipped(Fmi::OGR::polyclip(*geom, Fmi::Box(-d, -d, d, d, 100, 100)));
+
+      // The isoband of missing values covers the cells padding the grid outside the data,
+      // which overlap far outside a polar map, and only its part in the map is checked
+      const auto& limit = limits[k];
+      const bool valid = (limit.lolimit ? geom->IsValid() : (!clipped || clipped->IsValid()));
+      if (!valid)
+        TEST_FAILED(fmt::format("{}: the isoband {} is not valid",
+                                name,
+                                limit.lolimit
+                                    ? fmt::format("{}...{}", *limit.lolimit, *limit.hilimit)
+                                    : std::string("of missing values")));
+      area += geometry_area(clipped);
+    }
+
+    const auto part = area / (4 * d * d);
+    if (std::abs(part - 1) > 1e-6)
+      TEST_FAILED(fmt::format(
+          "{}: the isobands should cover the box of 200x200 km around the pole, cover {:.4f} %",
+          name,
+          100 * part));
+  }
+
+  TEST_PASSED();
+}
+
+// ----------------------------------------------------------------------
+
 // The shift itself: a map of WebMercator across the antimeridian gets the data of the
 // western hemisphere east of the eastern one
 
@@ -2185,6 +2268,7 @@ class tests : public tframe::tests
     TEST(worldwrap);
     contour->clearCache();
     TEST(polar_bbox);
+    TEST(pole);
     contour->clearCache();
     TEST(pacific_bbox);
     contour->clearCache();
