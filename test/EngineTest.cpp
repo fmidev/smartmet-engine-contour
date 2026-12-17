@@ -2142,15 +2142,13 @@ void cut_cell()
   // One isoband for all the values
   std::vector<Engine::Contour::Range> limits{Engine::Contour::Range(0.0, 20.0)};
   NFmiDataMatrix<float> values(360, 131, 10.0F);
-
   std::string msg;
   std::size_t hash = 678901;
 
   // Maps of cylindrical systems from the western edge to the eastern edge, and the meridian
   // the grid begins from. The cut is at a column of the grid or in the middle of a cell. The
   // coordinates of EPSG:4326 do not jump at the antimeridian unless the data is projected to
-  // it, the data in EPSG:4326 is tested below. The grids are of one degree, the jump of a
-  // coarser grid would not be found.
+  // it, the data in EPSG:4326 is tested below. The jump of a coarse grid must be found too.
 
   struct Map
   {
@@ -2158,20 +2156,26 @@ void cut_cell()
     double first;
     double west;
     double east;
+    double step;
   };
 
-  const std::vector<Map> maps = {{"EPSG:3857", 0, -180, 180},
-                                 {"EPSG:3857", 0.5, -180, 180},
+  const std::vector<Map> maps = {{"EPSG:3857", 0, -180, 180, 1},
+                                 {"EPSG:3857", 0.5, -180, 180, 1},
                                  // The globe from the prime meridian and from 162E
-                                 {"EPSG:3857", -180, 0, 360},
-                                 {"EPSG:3857", -179.5, 0, 360},
-                                 {"EPSG:3857", -180, -198, 162}};
+                                 {"EPSG:3857", -180, 0, 360, 1},
+                                 {"EPSG:3857", -179.5, 0, 360, 1},
+                                 {"EPSG:3857", -180, -198, 162, 1},
+                                 // Grids of 5 degrees
+                                 {"EPSG:3857", 0, -180, 180, 5},
+                                 {"EPSG:3857", 2.5, -180, 180, 5},
+                                 {"EPSG:3857", -180, -198, 162, 5}};
 
   for (const auto& map : maps)
   {
     Fmi::SpatialReference crs(map.crs);
     Fmi::CoordinateTransformation transformation("WGS84", crs);
-    auto coords = grid_around_globe(transformation, map.first, 1);
+    auto coords = grid_around_globe(transformation, map.first, map.step);
+    NFmiDataMatrix<float> grid_values(coords.width() - 1, coords.height(), 10.0F);
 
     // The length of a degree of longitude, and the parallels 10S and 10N
     double degree = 1;
@@ -2182,18 +2186,20 @@ void cut_cell()
     transformation.transform(x, y2);
 
     Engine::Contour::Options opt(temperature, t, limits);
-    opt.bbox = Fmi::BBox(map.west * degree, map.east * degree, coords.y(0, 0), coords.y(0, 130));
+    opt.bbox = Fmi::BBox(
+        map.west * degree, map.east * degree, coords.y(0, 0), coords.y(0, coords.height() - 1));
     contour->clearCache();
-    auto geom = contour->contour(++hash, crs, values, coords, opt).at(0);
+    auto geom = contour->contour(++hash, crs, grid_values, coords, opt).at(0);
 
     for (const double lon : {map.west, map.east - 10})
     {
       const auto part = box_coverage(geom, lon * degree, y1, (lon + 10) * degree, y2);
       if (std::abs(part - 1) > 1e-6)
         msg += fmt::format(
-            "\n\t{}, the grid from {} in the map {}...{}: the data covers {:.9f} % of the "
-            "longitudes {}...{}",
+            "\n\t{}, the grid of {} degrees from {} in the map {}...{}: the data covers {:.9f} "
+            "% of the longitudes {}...{}",
             map.crs,
+            map.step,
             map.first,
             map.west,
             map.east,
