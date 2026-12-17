@@ -462,15 +462,15 @@ Fmi::BoolMatrix mark_overlapping_cells(const Fmi::CoordinateMatrix &theCoordinat
 struct GlobeShift
 {
   GlobeShift() = delete;
-  GlobeShift(double w, double e, double s) : west(w), east(e), shift(s) {}
-  double west;
-  double east;
-  double shift;
+  GlobeShift(double c, double w, double e) : cut(c), west_shift(w), east_shift(e) {}
+  double cut;         // the globe is cut at this x-coordinate
+  double west_shift;  // the shift of the coordinates west of the cut
+  double east_shift;  // the shift of the other coordinates
   std::size_t hashValue() const
   {
-    auto hash = Fmi::hash_value(west);
-    Fmi::hash_combine(hash, Fmi::hash_value(east));
-    Fmi::hash_combine(hash, Fmi::hash_value(shift));
+    auto hash = Fmi::hash_value(cut);
+    Fmi::hash_combine(hash, Fmi::hash_value(west_shift));
+    Fmi::hash_combine(hash, Fmi::hash_value(east_shift));
     return hash;
   }
 };
@@ -610,6 +610,9 @@ std::optional<GlobeShift> get_globe_shift(const Fmi::CoordinateMatrix &theCoordi
   if (!theBBox)
     return {};
 
+  if (!std::isfinite(theBBox->west) || !std::isfinite(theBBox->east))
+    return {};
+
   const auto epsg = theOutputCRS.getEPSG();
   if (!epsg)
     return {};
@@ -651,15 +654,54 @@ std::optional<GlobeShift> get_globe_shift(const Fmi::CoordinateMatrix &theCoordi
   if (data_bbox.west >= theBBox->west && data_bbox.east <= theBBox->east)
     return {};
 
-  // Finally we actually generate a shift if necessary
+  // Finally we generate the shift. The data is moved into a window of the width of the globe
+  // which covers the box: the globe is cut at a meridian, and the part west of the cut is placed
+  // east of the other part. The window is centered on the box, which places the cut opposite
+  // to the center, outside any box narrower than the globe.
+  //
+  // The windows which begin at the edge or at the center of the globe are tried first, and then
+  // the ones in between at ever shorter intervals, since the analysis of the shifted coordinates
+  // is shared by all the maps using the same window. A box almost as wide as the globe fits
+  // only into its own window.
 
-  if (theBBox->west < bounds.west - tolerance)
-    return GlobeShift{bounds_center, bounds.east, -bounds_width};  // right side of globe to left
+  const auto half_width = bounds_width / 2;
+  const auto box_center = (theBBox->west + theBBox->east) / 2;
 
-  if (theBBox->east > bounds.east + tolerance)
-    return GlobeShift{bounds.west, bounds_center, bounds_width};  // left side of globe to right
+  auto window_west = box_center - half_width;
 
-  return {};
+  for (auto step = half_width; step >= bounds_width / 32; step /= 2)
+  {
+    const auto west = bounds_center + step * std::round((window_west - bounds_center) / step);
+    if (theBBox->west >= west - tolerance && theBBox->east <= west + bounds_width + tolerance)
+    {
+      window_west = west;
+      break;
+    }
+  }
+
+  // How many globes away the window is, and where the cut is on the globe
+
+  auto globes = std::floor((window_west - bounds.west) / bounds_width);
+  auto cut = window_west - globes * bounds_width;
+
+  // A cut at the edge of the globe moves the globe as a whole. Both of its edges must then be
+  // moved by the same amount, also the eastern one, which is one width of the globe away from
+  // the western one.
+
+  if (bounds.east - cut < tolerance)
+  {
+    cut = bounds.west;
+    ++globes;
+  }
+
+  if (cut - bounds.west < tolerance)
+  {
+    if (globes == 0)
+      return {};
+    return GlobeShift{bounds.west - tolerance, 0, globes * bounds_width};
+  }
+
+  return GlobeShift{cut, (globes + 1) * bounds_width, globes * bounds_width};
 }
 
 std::unique_ptr<Fmi::CoordinateMatrix> shift_globe(const Fmi::CoordinateMatrix &coords,
@@ -671,8 +713,9 @@ std::unique_ptr<Fmi::CoordinateMatrix> shift_globe(const Fmi::CoordinateMatrix &
     for (auto i = 0UL; i < coords.width(); i++)
     {
       const auto x = coords.x(i, j);
-      if (x >= globe_shift.west && x < globe_shift.east)
-        ret->set(i, j, x + globe_shift.shift, coords.y(i, j));  // x,y --> x+width,y
+      const auto shift = (x < globe_shift.cut ? globe_shift.west_shift : globe_shift.east_shift);
+      if (shift != 0)
+        ret->set(i, j, x + shift, coords.y(i, j));
     }
   return ret;
 }

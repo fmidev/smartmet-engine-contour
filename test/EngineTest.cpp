@@ -4,6 +4,8 @@
 #include <engines/querydata/Engine.h>
 #include <engines/querydata/Q.h>
 #include <gis/Box.h>
+#include <gis/CoordinateMatrix.h>
+#include <gis/CoordinateTransformation.h>
 #include <gis/OGR.h>
 #include <gis/SpatialReference.h>
 #include <macgyver/DateTime.h>
@@ -1684,6 +1686,128 @@ void pacific_bbox()
   TEST_PASSED();
 }
 
+// ----------------------------------------------------------------------
+
+// A latlon grid around the globe in the given coordinate system. The meridians -180 and 180
+// are both in the grid, as in global querydata.
+
+Fmi::CoordinateMatrix globe_grid(const std::string &crs, std::size_t nx, std::size_t ny)
+{
+  Fmi::CoordinateTransformation transformation("WGS84", crs);
+  Fmi::CoordinateMatrix coords(nx, ny);
+  for (std::size_t j = 0; j < ny; j++)
+    for (std::size_t i = 0; i < nx; i++)
+    {
+      double x = -180.0 + 360.0 * i / (nx - 1);
+      double y = -80.0 + 160.0 * j / (ny - 1);
+      transformation.transform(x, y);
+      coords.set(i, j, x, y);
+    }
+  return coords;
+}
+
+// A map of a coordinate system which goes around the globe may begin and end anywhere: the
+// data must cover all of a map which is not wider than the globe, wherever the antimeridian
+// and the prime meridian are in it.
+
+void globe_views()
+{
+  using namespace SmartMet;
+
+  // A grid of 5 degrees
+  const std::size_t nx = 73;
+  const std::size_t ny = 33;
+  NFmiDataMatrix<float> values(nx, ny, 10.0F);
+
+  Fmi::DateTime t = Fmi::DateTime::from_string("2008-08-06 12:00");
+  Spine::Parameter temperature = TimeSeries::ParameterFactory::instance().parse("Temperature");
+  std::vector<Engine::Contour::Range> limits{Engine::Contour::Range(0.0, 20.0)};
+
+  // A map from the given west edge to the given east edge in degrees of longitude, and the
+  // meridians between which the data is looked for. The eastern coordinates continue beyond
+  // 180 and the western ones below -180.
+
+  struct View
+  {
+    const char *name;
+    double west;
+    double east;
+    double lon1;
+    double lon2;
+  };
+
+  const std::vector<View> views = {
+      // The globe as it is
+      {"the globe, at the prime meridian", -180, 180, -10, 10},
+      // East of the antimeridian
+      {"a map from 90E to 90W, at the antimeridian", 90, 270, 175, 185},
+      {"a map from 90E to 90W, east of the antimeridian", 90, 270, 225, 235},
+      // West of the antimeridian
+      {"a map from 90E to 90W as western longitudes, at the antimeridian", -270, -90, -185, -175},
+      {"a map from 90E to 90W as western longitudes, west of it", -270, -90, -235, -225},
+      // The whole globe from 162E eastwards: the antimeridian and the prime meridian are both
+      // in the map
+      {"the globe from 162E, at the prime meridian", -198, 162, -10, 10},
+      {"the globe from 162E, east of the prime meridian", -198, 162, 90, 100},
+      {"the globe from 162E, at the antimeridian", -198, 162, -185, -175},
+      // The whole globe from 162W eastwards
+      {"the globe from 162W, at the prime meridian", -162, 198, -10, 10},
+      {"the globe from 162W, west of the prime meridian", -162, 198, -100, -90},
+      {"the globe from 162W, at the antimeridian", -162, 198, 175, 185},
+      // From the Atlantic over Asia to just beyond the antimeridian
+      {"a map from 30W to 170W, at the prime meridian", -30, 190, -10, 10},
+      {"a map from 30W to 170W, at the antimeridian", -30, 190, 175, 185},
+      // More than the width of the globe away
+      {"a map of the next globe, at its prime meridian", 270, 450, 350, 370},
+      {"a map of the second globe east, at its antimeridian", 450, 630, 535, 545},
+      {"a map of the second globe west, at its antimeridian", -630, -450, -545, -535}};
+
+  std::string msg;
+
+  for (const std::string name : {"EPSG:3857", "EPSG:4326"})
+  {
+    Fmi::SpatialReference crs(name);
+    auto coords = globe_grid(name, nx, ny);
+
+    // The coordinates of the parallels 45S, 10S, 10N and 45N, and the length of a degree of
+    // longitude
+    const auto y1 = coords.y(0, 7);
+    const auto y2 = coords.y(0, 14);
+    const auto y3 = coords.y(0, 18);
+    const auto y4 = coords.y(0, 25);
+    const auto degree = (coords.x(nx - 1, 0) - coords.x(0, 0)) / 360;
+
+    for (const auto &view : views)
+    {
+      Engine::Contour::Options opt(temperature, t, limits);
+      opt.bbox = Fmi::BBox(view.west * degree, view.east * degree, y1, y4);
+      contour->clearCache();
+      auto geom = contour->contour(345678, crs, values, coords, opt).at(0);
+
+      // The part of the box covered by the isoband of all the values
+      double part = 0;
+      if (geom && !geom->IsEmpty())
+      {
+        const auto x1 = view.lon1 * degree;
+        const auto x2 = view.lon2 * degree;
+        OGRGeometryPtr clipped(Fmi::OGR::polyclip(*geom, Fmi::Box(x1, y2, x2, y3, 100, 100)));
+        part = geometry_area(clipped) / ((x2 - x1) * (y3 - y2));
+      }
+
+      if (std::abs(part - 1) > 1e-6)
+        msg += "\n\t" + name + ", " + view.name + ": the data covers " +
+               std::to_string(100 * part) + " % of the longitudes " + std::to_string(view.lon1) +
+               "..." + std::to_string(view.lon2) + " of the map " + std::to_string(view.west) +
+               "..." + std::to_string(view.east);
+    }
+  }
+
+  if (!msg.empty())
+    TEST_FAILED("The data should cover the maps:" + msg);
+
+  TEST_PASSED();
+}
+
 // Test driver
 class tests : public tframe::tests
 {
@@ -1708,6 +1832,8 @@ class tests : public tframe::tests
     TEST(polar_bbox);
     contour->clearCache();
     TEST(pacific_bbox);
+    contour->clearCache();
+    TEST(globe_views);
     contour->clearCache();
     TEST(tiles);
     TEST(empty_contour_with_minarea);
