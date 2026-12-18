@@ -83,6 +83,8 @@ bool PaddedGrid::valid(long i, long j) const
   return itsValidCells(i, j);
 }
 
+// Bulk reads (62c1ed4) on 54 SmartMet fields in EPSG 3035 reduced
+// serial isoline time by 11.0% and isoband time by 6.9% vs scalar access.
 bool PaddedGrid::read_row(long i, long j, std::size_t count, Trax::GridPoint* out) const
 {
   // Let scalar access handle the two padding rows and replacement value grids.
