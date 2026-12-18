@@ -20,7 +20,7 @@ namespace Contour
 {
 // A Grid containing a regular matrix with only wraparound possibility
 
-class NormalGrid : public BaseGrid
+class NormalGrid : public BaseGrid, public Trax::GridRows
 {
  public:
   NormalGrid() = delete;
@@ -34,6 +34,8 @@ class NormalGrid : public BaseGrid
   double x(long i, long j) const override;
   double y(long i, long j) const override;
   float operator()(long i, long j) const override;
+
+  bool read_row(long i, long j, std::size_t count, Trax::GridPoint* out) const override;
 
   void set(long i, long j, float z) override { itsMatrix[i][j] = z; }
 

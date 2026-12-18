@@ -1,6 +1,7 @@
 #include "NormalGrid.h"
 #include <fmt/format.h>
 #include <gis/CoordinateMatrix.h>
+#include <trax/GridPoint.h>
 #include <macgyver/Exception.h>
 
 namespace SmartMet
@@ -57,6 +58,21 @@ double NormalGrid::y(long i, long j) const
         BCP, fmt::format("NormalGrid accessing coordinates {},{} outside original grid", i, j));
 
   return itsCoords.y(i, j);
+}
+
+bool NormalGrid::read_row(long i, long j, std::size_t count, Trax::GridPoint* out) const
+{
+  // Use scalar access for spans outside the data matrix, including a wrap column.
+  if (i < 0 || j < 0 || static_cast<std::size_t>(j) >= itsHeight ||
+      static_cast<std::size_t>(i) > itsNX || count > itsNX - i)
+    return false;
+
+  for (std::size_t k = 0; k < count; ++k)
+  {
+    const auto column = i + k;
+    out[k] = {itsCoords.x(column, j), itsCoords.y(column, j), itsMatrix[column][j]};
+  }
+  return true;
 }
 
 float NormalGrid::operator()(long i, long j) const
