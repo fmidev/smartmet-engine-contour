@@ -3,8 +3,8 @@
 %define SPECNAME smartmet-engine-%{DIRNAME}
 Summary: SmartMet contour engine
 Name: %{SPECNAME}
-Version: 26.12.17
-Release: 2%{?dist}.fmi
+Version: 26.12.18
+Release: 1%{?dist}.fmi
 License: MIT
 Group: SmartMet/Engines
 URL: https://github.com/fmidev/smartmet-engine-contour
@@ -28,9 +28,9 @@ BuildRequires: geos313-devel
 BuildRequires: make
 BuildRequires: rpm-build
 BuildRequires: libconfig17-devel
-BuildRequires: smartmet-library-gis-devel >= 26.12.17-2
+BuildRequires: smartmet-library-gis-devel >= 26.12.18
 BuildRequires: smartmet-library-macgyver-devel >= 26.12.3
-BuildRequires: smartmet-library-trax-devel >= 26.12.17-1
+BuildRequires: smartmet-library-trax-devel >= 26.12.18
 BuildRequires: smartmet-library-spine-devel >= 26.12.3
 BuildRequires: smartmet-library-timeseries-devel >= 26.12.3
 BuildRequires: sparsehash-devel
@@ -40,8 +40,8 @@ Requires: %{smartmet_boost}-system
 Requires: %{smartmet_boost}-thread
 Requires: gdal312-libs
 Requires: geos313
-Requires: smartmet-library-gis >= 26.12.17-2
-Requires: smartmet-library-trax >= 26.12.17-1
+Requires: smartmet-library-gis >= 26.12.18
+Requires: smartmet-library-trax >= 26.12.18
 Requires: smartmet-library-macgyver >= 26.12.3
 Requires: smartmet-library-newbase >= 26.12.3
 Requires: smartmet-library-spine >= 26.12.3
@@ -69,9 +69,9 @@ Obsoletes: smartmet-brainstorm-contour-debuginfo < 16.11.1
 #TestRequires: smartmet-library-spine-devel >= 26.12.3
 #TestRequires: smartmet-library-macgyver >= 26.12.3
 #TestRequires: smartmet-library-timeseries-devel >= 26.12.3
-#TestRequires: smartmet-library-gis >= 26.12.17-2
-#TestRequires: smartmet-library-trax >= 26.12.17-1
-#TestRequires: smartmet-library-trax-devel >= 26.12.17-1
+#TestRequires: smartmet-library-gis >= 26.12.18
+#TestRequires: smartmet-library-trax >= 26.12.18
+#TestRequires: smartmet-library-trax-devel >= 26.12.18
 #TestRequires: smartmet-test-data >= 26.8.26
 #TestRequires: zlib-devel
 
@@ -84,7 +84,7 @@ Summary: SmartMet %{SPECNAME} development headers
 Group: SmartMet/Development
 Provides: %{SPECNAME}-devel
 Requires: %{SPECNAME} = %{version}-%{release}
-Requires: smartmet-library-trax-devel >= 26.12.17-1
+Requires: smartmet-library-trax-devel >= 26.12.18
 Requires: smartmet-library-gis-devel
 Requires: smartmet-library-newbase-devel
 Requires: smartmet-library-spine-devel
@@ -121,13 +121,13 @@ rm -rf $RPM_BUILD_ROOT
 %{_includedir}/smartmet/engines/%{DIRNAME}
 
 %changelog
-* Thu Dec 17 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.17-2.fmi
-- Fixed world maps of global data whose edges cut the data, such as a map from 180W to 180E of data from 0 to 360, or a Mollweide map of data from 0 to 360 centered elsewhere than on the antimeridian: the grid cell cut by the edges was not drawn, leaving a strip without data at one or both edges of the map. With gis 26.12.17-2 also for data of less than about 100 columns, such as data of 5 degrees
-- Smoothing of global data goes around the globe: the columns at the edges of the grid were smoothed as edges of the data, and the contours did not meet where the edges meet, such as along a meridian of a polar map or at the edges of a world map beginning where the data begins. The Savitzky-Golay smoothing (filter_size, filter_degree) of global data turned for the map needs trax 26.12.17-1
+* Fri Dec 18 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.18-1.fmi
+- Fixed world maps of global data whose edges cut the data, such as a map from 180W to 180E of data from 0 to 360, or a Mollweide map of data from 0 to 360 centered elsewhere than on the antimeridian: the grid cell cut by the edges was not drawn, leaving a strip without data at one or both edges of the map. With gis 26.12.18 also for data of less than about 100 columns, such as data of 5 degrees
+- Smoothing of global data goes around the globe: the columns at the edges of the grid were smoothed as edges of the data, and the contours did not meet where the edges meet, such as along a meridian of a polar map or at the edges of a world map beginning where the data begins. The Savitzky-Golay smoothing (filter_size, filter_degree) of global data turned for the map needs trax 26.12.18
 - Fixed the isoband of missing values to be a valid polygon in maps where the rows or columns of the grid do not go from west to east or from south to north, such as polar maps of global data: the cells padding the grid were placed outside the data by the coordinates of the rows and columns, and the outer ring of the isoband went back and forth far outside the map
-- Fixed polar maps of global latlon data: the grid cells next to the pole were not contoured, leaving a hole at the pole with notches along the axes of the map. Requires gis 26.12.17-2, which accepts the cells, and trax 26.12.17-1, which keeps the isobands meeting at the pole valid
+- Fixed polar maps of global latlon data: the grid cells next to the pole were not contoured, leaving a hole at the pole with notches along the axes of the map. Requires gis 26.12.18, which accepts the cells, and trax 26.12.18, which keeps the isobands meeting at the pole valid
 - Fixed the isoband of missing values where the data extends outside the projection next to the contoured cells, such as beyond the horizon of an orthographic map or at the antipode of the center of a polar Lambert azimuthal equal area map: the cells padding the data had no coordinates, and the isoband could cover the whole map
-- Nothing is cached any more by a bad hash value (Fmi::bad_hash) of the data or of the coordinates: all such data or grids shared the same cache entries. gis 26.12.17-2 gives a bad hash value to coordinate matrices changed with set(), such as grids filled point by point, whose hash value used to depend on the size of the grid only
+- Nothing is cached any more by a bad hash value (Fmi::bad_hash) of the data or of the coordinates: all such data or grids shared the same cache entries. gis 26.12.18 gives a bad hash value to coordinate matrices changed with set(), such as grids filled point by point, whose hash value used to depend on the size of the grid only
 
 * Thu Dec 17 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.17-1.fmi
 - Fixed maps in polar coordinate systems such as EPSG:3413: a band of the map was moved elsewhere as if the globe were turned for a Pacific view
