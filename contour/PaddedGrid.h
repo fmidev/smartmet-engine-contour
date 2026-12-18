@@ -24,7 +24,7 @@ namespace Contour
 // values outside the original grid. This enables us to get missing
 // data isobands from areas outside the original grid.
 
-class PaddedGrid : public BaseGrid
+class PaddedGrid : public BaseGrid, public Trax::GridRows
 {
  public:
   PaddedGrid() = delete;
@@ -52,6 +52,8 @@ class PaddedGrid : public BaseGrid
   double shell() const override { return itsMaxCoord; }
 
   // Provide wrap-around capability for world data
+
+  bool read_row(long i, long j, std::size_t count, Trax::GridPoint* out) const override;
 
   double x(long i, long j) const override;
   double y(long i, long j) const override;
