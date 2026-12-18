@@ -4,7 +4,7 @@
 Summary: SmartMet contour engine
 Name: %{SPECNAME}
 Version: 26.12.18
-Release: 1%{?dist}.fmi
+Release: 2%{?dist}.fmi
 License: MIT
 Group: SmartMet/Engines
 URL: https://github.com/fmidev/smartmet-engine-contour
@@ -30,7 +30,7 @@ BuildRequires: rpm-build
 BuildRequires: libconfig17-devel
 BuildRequires: smartmet-library-gis-devel >= 26.12.18
 BuildRequires: smartmet-library-macgyver-devel >= 26.12.3
-BuildRequires: smartmet-library-trax-devel >= 26.12.18
+BuildRequires: smartmet-library-trax-devel >= 26.12.18-2
 BuildRequires: smartmet-library-spine-devel >= 26.12.3
 BuildRequires: smartmet-library-timeseries-devel >= 26.12.3
 BuildRequires: sparsehash-devel
@@ -41,7 +41,7 @@ Requires: %{smartmet_boost}-thread
 Requires: gdal312-libs
 Requires: geos313
 Requires: smartmet-library-gis >= 26.12.18
-Requires: smartmet-library-trax >= 26.12.18
+Requires: smartmet-library-trax >= 26.12.18-2
 Requires: smartmet-library-macgyver >= 26.12.3
 Requires: smartmet-library-newbase >= 26.12.3
 Requires: smartmet-library-spine >= 26.12.3
@@ -70,8 +70,8 @@ Obsoletes: smartmet-brainstorm-contour-debuginfo < 16.11.1
 #TestRequires: smartmet-library-macgyver >= 26.12.3
 #TestRequires: smartmet-library-timeseries-devel >= 26.12.3
 #TestRequires: smartmet-library-gis >= 26.12.18
-#TestRequires: smartmet-library-trax >= 26.12.18
-#TestRequires: smartmet-library-trax-devel >= 26.12.18
+#TestRequires: smartmet-library-trax >= 26.12.18-2
+#TestRequires: smartmet-library-trax-devel >= 26.12.18-2
 #TestRequires: smartmet-test-data >= 26.8.26
 #TestRequires: zlib-devel
 
@@ -84,7 +84,7 @@ Summary: SmartMet %{SPECNAME} development headers
 Group: SmartMet/Development
 Provides: %{SPECNAME}-devel
 Requires: %{SPECNAME} = %{version}-%{release}
-Requires: smartmet-library-trax-devel >= 26.12.18
+Requires: smartmet-library-trax-devel >= 26.12.18-2
 Requires: smartmet-library-gis-devel
 Requires: smartmet-library-newbase-devel
 Requires: smartmet-library-spine-devel
@@ -121,6 +121,9 @@ rm -rf $RPM_BUILD_ROOT
 %{_includedir}/smartmet/engines/%{DIRNAME}
 
 %changelog
+* Fri Dec 18 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.18-2.fmi
+- Read NormalGrid, PaddedGrid and ShiftedGrid rows in bulk for Trax
+
 * Fri Dec 18 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.18-1.fmi
 - Fixed world maps of global data whose edges cut the data, such as a map from 180W to 180E of data from 0 to 360, or a Mollweide map of data from 0 to 360 centered elsewhere than on the antimeridian: the grid cell cut by the edges was not drawn, leaving a strip without data at one or both edges of the map. With gis 26.12.18 also for data of less than about 100 columns, such as data of 5 degrees
 - Smoothing of global data goes around the globe: the columns at the edges of the grid were smoothed as edges of the data, and the contours did not meet where the edges meet, such as along a meridian of a polar map or at the edges of a world map beginning where the data begins. The Savitzky-Golay smoothing (filter_size, filter_degree) of global data turned for the map needs trax 26.12.18

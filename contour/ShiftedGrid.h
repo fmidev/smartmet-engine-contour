@@ -20,7 +20,7 @@ namespace Engine
 {
 namespace Contour
 {
-class ShiftedGrid : public BaseGrid
+class ShiftedGrid : public BaseGrid, public Trax::GridRows
 {
  public:
   ShiftedGrid() = delete;
@@ -36,6 +36,8 @@ class ShiftedGrid : public BaseGrid
               std::size_t theShift);
 
   // Provide wrap-around capability for world data
+
+  bool read_row(long i, long j, std::size_t count, Trax::GridPoint* out) const override;
 
   double x(long i, long j) const override { return itsCoords.x(i, j); }
 
