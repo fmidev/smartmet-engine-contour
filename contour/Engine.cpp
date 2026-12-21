@@ -47,10 +47,10 @@
 #include <atomic>
 #include <cmath>
 #include <cpl_error.h>
-#include <future>
 #include <iostream>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <numeric>
 #include <ogr_core.h>
 #include <ogr_geometry.h>
@@ -174,7 +174,13 @@ class Engine::Impl
   // Cached grid analyses
 
   using CoordinateAnalysisPtr = std::shared_ptr<GridAnalysis>;
-  using AnalysisCache = Fmi::Cache::Cache<std::size_t, std::shared_future<CoordinateAnalysisPtr>>;
+  struct AnalysisEntry
+  {
+    std::once_flag ready;
+    CoordinateAnalysisPtr result;
+  };
+  using AnalysisCache = Fmi::Cache::Cache<std::size_t, std::shared_ptr<AnalysisEntry>>;
+  mutable std::mutex itsAnalysisMutex;
   mutable AnalysisCache itsAnalysisCache;
 
   CoordinateAnalysisPtr get_analysis(std::size_t theCoordinatesHash,
@@ -1156,22 +1162,27 @@ std::shared_ptr<GridAnalysis> Engine::Impl::get_analysis(
   if (hash == Fmi::bad_hash)
     return std::make_shared<GridAnalysis>(theCoordinates);
 
-  // See if the result has already been cached
+  // Publish one entry per cold key before starting the expensive work.
   auto cached = itsAnalysisCache.find(hash);
-  if (cached)
-    return cached->get();
+  if (!cached)
+  {
+    std::lock_guard lock(itsAnalysisMutex);
+    cached = itsAnalysisCache.find(hash);
+    if (!cached)
+    {
+      cached = std::make_shared<AnalysisEntry>();
+      itsAnalysisCache.insert(hash, *cached);
+    }
+  }
 
-  // Calculate the analysis asynchronously
-  auto ftr =
-      std::async(
-          [&] { return std::make_shared<GridAnalysis>(theCoordinates); })
-          .share();
-
-  // Cache the future analysis to block other simlultaneous requests
-  itsAnalysisCache.insert(hash, ftr);
-
-  // And return the result when the async analysis finishes
-  return ftr.get();
+  // Different grids can initialize concurrently. Keep the entry alive even if
+  // evicted, and let another caller retry if construction throws.
+  const auto &entry = *cached;
+  std::call_once(entry->ready, [&] {
+    Fmi::CancellationScope shared(nullptr);
+    entry->result = std::make_shared<GridAnalysis>(theCoordinates);
+  });
+  return entry->result;
 }
 
 // ----------------------------------------------------------------------

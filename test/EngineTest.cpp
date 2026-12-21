@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <future>
 #include <iostream>
 #include <limits>
 #include <memory>
@@ -841,6 +842,38 @@ Fmi::CoordinateMatrix grid_set_by_point(std::size_t nx, std::size_t ny, double x
 }
 
 // ----------------------------------------------------------------------
+
+// Cold requests for different fields on one grid should share the analysis.
+// Use different data hashes so the contour cache cannot satisfy any request.
+void concurrent_analysis()
+{
+  using namespace SmartMet;
+  const auto coords = regular_grid(127, 93);
+  const Fmi::SpatialReference crs("EPSG:3067");
+  const auto t = Fmi::DateTime::from_string("2008-08-06 12:00");
+  const auto parameter = TimeSeries::ParameterFactory::instance().parse("Temperature");
+  const Engine::Contour::Options options(
+      parameter, t, std::vector<Engine::Contour::Range>{Engine::Contour::Range(0.0, 2.0)});
+  const Spine::SmartMetEngine &engine = *contour;
+  auto hits = [&] { return engine.getCacheStats().at("Contour::analysis_cache").hits; };
+  const auto before = hits();
+  std::promise<void> start;
+  auto go = start.get_future().share();
+  std::vector<std::future<double>> tasks;
+  for (int i = 0; i < 16; ++i)
+    tasks.push_back(std::async(std::launch::async, [&, i] {
+      NFmiDataMatrix<float> values(127, 93, i % 2 ? 1.0F : 3.0F);
+      go.wait();
+      return geometry_area(contour->contour(751000 + i, crs, values, coords, options).at(0));
+    }));
+  start.set_value();
+  for (int i = 0; i < 16; ++i)
+    if (std::abs(tasks[i].get() - (i % 2 ? 126000.0 * 92000.0 : 0.0)) > 1)
+      TEST_FAILED("Incorrect geometry on shared grid");
+  if (hits() != before + 15)
+    TEST_FAILED("Expected all other requests to reuse the first analysis entry");
+  TEST_PASSED();
+}
 
 // With closed_range the upper limit belongs to the highest isoband of the request only.
 // The isobands are cached one by one, and the result of a request must not depend on
@@ -2456,6 +2489,7 @@ class tests : public tframe::tests
     TEST(tiles);
     TEST(empty_contour_with_minarea);
     TEST(flipped_grid_tile);
+    TEST(concurrent_analysis);
     TEST(closed_range_and_cache);
     TEST(bad_hashes);
     TEST(smoothed_tile);
