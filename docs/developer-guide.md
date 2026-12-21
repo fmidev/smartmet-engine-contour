@@ -144,3 +144,13 @@ reference. Adding a field to `Options` changes its layout, so every plugin that 
 * **Large masks are not cached** (§5): very large grids with a small cache pay the full
   scan for every tile.
 * **`Options` layout is ABI** (§7).
+
+## Preparing coordinate analysis
+
+`Engine::preloadAnalysis(coordinates, crs)` synchronously prepares validity,
+winding and row bounds using the same cache as ordinary contour requests.
+Use the projected matrix and its matching output CRS. A repeated call or a
+different forecast with the same geometry can reuse the result. Uncacheable
+matrices are skipped. A shifted world view has its own key and is analyzed
+on demand. The call creates neither contours nor tile masks and needs no
+forecast values. Analysis memory is separate from the Grid XY array budget.

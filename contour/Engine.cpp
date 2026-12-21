@@ -158,6 +158,13 @@ class Engine::Impl
 
   CacheReportingStruct getCacheSizes();
   void clearCache();
+  void preloadAnalysis(const Fmi::CoordinateMatrix &coordinates,
+                       const Fmi::SpatialReference &crs) const
+  {
+    const auto hash = coordinates.hashValue();
+    if (hash != Fmi::bad_hash)
+      get_analysis(hash, coordinates, crs);
+  }
   Fmi::Cache::CacheStatistics getCacheStats() const;
 
  private:
@@ -2200,6 +2207,12 @@ CacheReportingStruct Engine::getCacheSizes() const
   {
     throw Fmi::Exception::Trace(BCP, "Operation failed!");
   }
+}
+
+void Engine::preloadAnalysis(const Fmi::CoordinateMatrix &coordinates,
+                             const Fmi::SpatialReference &crs) const
+{
+  itsImpl->preloadAnalysis(coordinates, crs);
 }
 
 // ----------------------------------------------------------------------

@@ -843,6 +843,38 @@ Fmi::CoordinateMatrix grid_set_by_point(std::size_t nx, std::size_t ny, double x
 
 // ----------------------------------------------------------------------
 
+void preload_analysis()
+{
+  using namespace SmartMet;
+  const auto coords = regular_grid(71, 51);
+  const Fmi::SpatialReference crs("EPSG:3067");
+  const Spine::SmartMetEngine &engine = *contour;
+  auto stats = [&] { return engine.getCacheStats().at("Contour::analysis_cache"); };
+  const auto before = stats();
+  contour->preloadAnalysis(grid_set_by_point(3, 3, 500000, 7000000), crs);
+  if (stats().inserts != before.inserts)
+    TEST_FAILED("Uncacheable coordinates were preloaded");
+  contour->preloadAnalysis(coords, crs);
+  contour->preloadAnalysis(coords, crs);
+  const auto ready = stats();
+  if (ready.inserts != before.inserts + 1 || ready.hits != before.hits + 1)
+    TEST_FAILED("Expected reuse of one preloaded analysis");
+
+  const auto t = Fmi::DateTime::from_string("2008-08-06 12:00");
+  const auto parameter = TimeSeries::ParameterFactory::instance().parse("Temperature");
+  const Engine::Contour::Options options(
+      parameter, t, std::vector<Engine::Contour::Range>{Engine::Contour::Range(0.0, 2.0)});
+  NFmiDataMatrix<float> values(71, 51, 1.0F);
+  auto result = contour->contour(751200, crs, values, coords, options);
+  if (stats().hits != ready.hits + 1 ||
+      std::abs(geometry_area(result.at(0)) - 70000.0 * 50000.0) > 1)
+    TEST_FAILED("First contour did not reuse the prepared grid correctly");
+  contour->preloadAnalysis(coords, Fmi::SpatialReference("EPSG:3857"));
+  if (stats().inserts != ready.inserts + 1)
+    TEST_FAILED("Another CRS should have its own analysis");
+  TEST_PASSED();
+}
+
 // Cold requests for different fields on one grid should share the analysis.
 // Use different data hashes so the contour cache cannot satisfy any request.
 void concurrent_analysis()
@@ -2489,6 +2521,7 @@ class tests : public tframe::tests
     TEST(tiles);
     TEST(empty_contour_with_minarea);
     TEST(flipped_grid_tile);
+    TEST(preload_analysis);
     TEST(concurrent_analysis);
     TEST(closed_range_and_cache);
     TEST(bad_hashes);
