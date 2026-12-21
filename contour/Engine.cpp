@@ -75,6 +75,44 @@ namespace Engine
 {
 namespace Contour
 {
+// Row bounds depend only on the projected grid. Share their lifetime and
+// cache key with its winding and validity analysis across all tile masks.
+struct GridAnalysis : Fmi::CoordinateAnalysis
+{
+  std::vector<double> row_ymin;
+  std::vector<double> row_ymax;
+
+  explicit GridAnalysis(const Fmi::CoordinateMatrix &theCoordinates)
+      : Fmi::CoordinateAnalysis(Fmi::analysis(theCoordinates)),
+        row_ymin(theCoordinates.height()),
+        row_ymax(theCoordinates.height())
+  {
+    const auto nx = theCoordinates.width();
+    const auto ny = theCoordinates.height();
+    // Y-range of each coordinate row
+    const auto inf = std::numeric_limits<double>::infinity();
+    for (auto j = 0UL; j < ny; j++)
+    {
+      auto lo = inf;
+      auto hi = -inf;
+      for (auto i = 0UL; i < nx; i++)
+      {
+        const auto y = theCoordinates.y(i, j);
+        if (std::isnan(y))
+        {
+          lo = -inf;  // never reject a row with missing coordinates
+          hi = inf;
+          break;
+        }
+        lo = std::min(lo, y);
+        hi = std::max(hi, y);
+      }
+      row_ymin[j] = lo;
+      row_ymax[j] = hi;
+    }
+  }
+};
+
 // Contourers
 
 class Engine::Impl
@@ -135,7 +173,7 @@ class Engine::Impl
 
   // Cached grid analyses
 
-  using CoordinateAnalysisPtr = std::shared_ptr<Fmi::CoordinateAnalysis>;
+  using CoordinateAnalysisPtr = std::shared_ptr<GridAnalysis>;
   using AnalysisCache = Fmi::Cache::Cache<std::size_t, std::shared_future<CoordinateAnalysisPtr>>;
   mutable AnalysisCache itsAnalysisCache;
 
@@ -164,7 +202,7 @@ class Engine::Impl
   ValidCellsPtr get_valid_cells(std::size_t theCoordinatesHash,
                                 const Fmi::SpatialReference &theOutputCRS,
                                 const Fmi::CoordinateMatrix &theCoordinates,
-                                const Fmi::CoordinateAnalysis &theAnalysis,
+                                const GridAnalysis &theAnalysis,
                                 const Fmi::Box &theClipBox,
                                 bool all_valid) const;
 
@@ -381,6 +419,7 @@ bool overlaps(double vmin, double vmax, double v1, double v2, double v3, double 
 // ----------------------------------------------------------------------
 
 Fmi::BoolMatrix mark_overlapping_cells(const Fmi::CoordinateMatrix &theCoordinates,
+                                       const SmartMet::Engine::Contour::GridAnalysis &analysis,
                                        const Fmi::Box &theClipBox)
 {
   // Assume no overlap for all cells
@@ -393,34 +432,8 @@ Fmi::BoolMatrix mark_overlapping_cells(const Fmi::CoordinateMatrix &theCoordinat
 
   Fmi::BoolMatrix ret(nx - 1, ny - 1, false);
 
-  // Y-range of each coordinate row
-
-  const auto inf = std::numeric_limits<double>::infinity();
-
-  std::vector<double> row_ymin(ny, -inf);
-  std::vector<double> row_ymax(ny, inf);
-
-  for (auto j = 0UL; j < ny; j++)
-  {
-    auto lo = inf;
-    auto hi = -inf;
-
-    for (auto i = 0UL; i < nx; i++)
-    {
-      const auto y = theCoordinates.y(i, j);
-      if (std::isnan(y))
-      {
-        lo = -inf;  // never reject a row with missing coordinates
-        hi = inf;
-        break;
-      }
-      lo = std::min(lo, y);
-      hi = std::max(hi, y);
-    }
-
-    row_ymin[j] = lo;
-    row_ymax[j] = hi;
-  }
+  const auto &row_ymin = analysis.row_ymin;
+  const auto &row_ymax = analysis.row_ymax;
 
   for (auto j = 0UL; j < ny - 1; j++)
   {
@@ -1130,7 +1143,7 @@ GeometryPtr Engine::Impl::internal_isoband(const Trax::Grid &data,
  */
 // ----------------------------------------------------------------------
 
-std::shared_ptr<Fmi::CoordinateAnalysis> Engine::Impl::get_analysis(
+std::shared_ptr<GridAnalysis> Engine::Impl::get_analysis(
     std::size_t theCoordinatesHash,
     const Fmi::CoordinateMatrix &theCoordinates,
     const Fmi::SpatialReference &theOutputCRS) const
@@ -1141,7 +1154,7 @@ std::shared_ptr<Fmi::CoordinateAnalysis> Engine::Impl::get_analysis(
 
   // A bad hash value cannot tell grids apart, hence the analysis is not cached
   if (hash == Fmi::bad_hash)
-    return std::make_shared<Fmi::CoordinateAnalysis>(Fmi::analysis(theCoordinates));
+    return std::make_shared<GridAnalysis>(theCoordinates);
 
   // See if the result has already been cached
   auto cached = itsAnalysisCache.find(hash);
@@ -1151,7 +1164,7 @@ std::shared_ptr<Fmi::CoordinateAnalysis> Engine::Impl::get_analysis(
   // Calculate the analysis asynchronously
   auto ftr =
       std::async(
-          [&] { return std::make_shared<Fmi::CoordinateAnalysis>(Fmi::analysis(theCoordinates)); })
+          [&] { return std::make_shared<GridAnalysis>(theCoordinates); })
           .share();
 
   // Cache the future analysis to block other simlultaneous requests
@@ -1194,7 +1207,7 @@ Engine::Impl::ValidCellsPtr Engine::Impl::get_valid_cells(
     std::size_t theCoordinatesHash,
     const Fmi::SpatialReference &theOutputCRS,
     const Fmi::CoordinateMatrix &theCoordinates,
-    const Fmi::CoordinateAnalysis &theAnalysis,
+    const GridAnalysis &theAnalysis,
     const Fmi::Box &theClipBox,
     bool all_valid) const
 {
@@ -1233,7 +1246,7 @@ Engine::Impl::ValidCellsPtr Engine::Impl::get_valid_cells(
     valid_cells &= (theAnalysis.clockwise ^ theAnalysis.needs_flipping);
 
     if (!all_valid)
-      valid_cells &= mark_overlapping_cells(theCoordinates, theClipBox);
+      valid_cells &= mark_overlapping_cells(theCoordinates, theAnalysis, theClipBox);
 
     // The mask was calculated for the original coordinates, it must follow the flipping
     // of the values and the coordinates
@@ -1801,8 +1814,9 @@ std::vector<OGRGeometryPtr> Engine::Impl::contour(std::size_t theDataHash,
 
     std::unique_ptr<NFmiDataMatrix<float>> alt_values;
 
-    const bool needs_copying = (theOptions.extrapolation > 0 || analysis->needs_flipping ||
-                                theOptions.filter_size || theOptions.filter_degree);
+    // Trax smoothing reads the input and returns a separate grid. Only
+    // extrapolation and flipping mutate the original values here.
+    const bool needs_copying = (theOptions.extrapolation > 0 || analysis->needs_flipping);
 
     if (needs_copying)
       alt_values.reset(new NFmiDataMatrix<float>(theMatrix));
