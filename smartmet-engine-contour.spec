@@ -3,8 +3,8 @@
 %define SPECNAME smartmet-engine-%{DIRNAME}
 Summary: SmartMet contour engine
 Name: %{SPECNAME}
-Version: 26.12.18
-Release: 2%{?dist}.fmi
+Version: 26.12.26
+Release: 1%{?dist}.fmi
 License: MIT
 Group: SmartMet/Engines
 URL: https://github.com/fmidev/smartmet-engine-contour
@@ -121,6 +121,12 @@ rm -rf $RPM_BUILD_ROOT
 %{_includedir}/smartmet/engines/%{DIRNAME}
 
 %changelog
+* Sat Dec 26 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.26-1.fmi
+- Added preloadAnalysis for preparing the coordinate analysis of a grid at startup
+- Simultaneous requests for the same grid share one coordinate analysis
+- The y-ranges of the grid rows are calculated once per grid instead of once per tile
+- The data is no longer copied for smoothing
+
 * Fri Dec 18 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.18-2.fmi
 - Read NormalGrid, PaddedGrid and ShiftedGrid rows in bulk for Trax
 
